@@ -1,0 +1,278 @@
+module core_timer_v06
+
+'#define showarrow    ' show OSD positioning Arrow
+
+include "CEREBOT_KEYPAD_IO_v01"        ' Board I/O pins declarations
+
+const top_line = 1  external
+const bottom_line = 15  external
+
+const ZOOMSTEPPER_STOPPED            = 3 external
+const PANSTEPPER_STOPPED            = 3 external
+
+
+dim txt_debug                           as string[20] external      ' used for debug uart
+'dim LED1tog                             as sbit at PORTBINV.10  'external
+
+dim SYS_FREQ as longword
+dim CORE_TICK_RATE as longword
+dim my_counter as word
+dim tmr_load as longword
+
+dim Turret_SW1_count as byte
+dim Turret_SW1_acc as byte
+dim Turret_SW_1 as bit
+
+dim FailSafeCounter as byte
+dim show_arrow_OSD as byte
+
+dim show_zoom_OSD as byte
+
+dim paint_compass as byte
+dim paint_heading as byte
+dim paint_zoom as byte
+'
+
+
+
+
+dim uS_counter                           as word   external
+dim CAROUSEL_MOVE                        as bit external
+'dim FocusLimit_SW_1     as sbit at PORTD.7 external
+'dim FocusLimit_SW_2     as sbit at PORTG.15 external
+'Dim CAROUSELStepOn       As sbit At LATESET.1  'external
+'Dim CAROUSELStepOff      As sbit At LATECLR.1  'external
+'dim CarouselLimit_SW_1   as sbit at PORTD.9  'external
+'dim CarouselLimit_SW_2   as sbit at PORTC.1  'external
+
+Dim Carousel_Steps             As longword 'longword external
+Dim CarouselSTEPPER_DIRECTION            As Byte 'external
+'Dim Steps_Counter_Helper                 as longword
+
+dim progress_level as byte
+
+
+
+
+'Dim CAROUSELDisable      As sbit At LATESET.3  'external
+'Dim CAROUSELEnable       As sbit At LATECLR.3  'external
+'
+'dim LED3tog           as sbit at PORTBINV.12  'external
+'dim LED2tog           as sbit at LATBINV.11 'external
+
+dim Pattern_Timer_On as bit external
+
+Dim ZOOM_CMD                            as byte external
+Dim ZOOM_Target_Velocity                As Byte external
+Dim ZOOM_Target_SEQ                     As Word external
+
+Dim PAN_CMD                            as byte external
+Dim PAN_Target_Velocity                As Byte external
+Dim PAN_Target_SEQ                     As Word external
+
+Dim TILT_CMD                            as byte external
+Dim TILT_Target_Velocity                As Byte external
+Dim TILT_Target_SEQ                     As Word external
+
+Dim FOCUS_CMD                            as byte external
+Dim FOCUS_Target_Velocity                As Byte external
+Dim FOCUS_Target_SEQ                     As Word external
+
+Dim focusSTEPPER_POSITION        As longword external
+Dim panSTEPPER_POSITION             As longword external
+dim FOCUSGama_POS                     as longword external
+
+dim sector_8_L as longword external
+
+dim PAN_FailSafeCounter as word
+dim TILT_FailSafeCounter as word
+dim FOCUS_FailSafeCounter as word
+dim ZOOM_FailSafeCounter as word
+
+dim CAR_SW1 as byte  ' carousel switch
+
+dim sector_counter as word
+dim zoom_counter as word
+dim progress_counter as word
+dim heading_counter as word
+dim pann_counter as word
+
+dim printTxFlag as byte
+dim printStbyFlag as byte
+dim txIcon_counter as word
+
+dim keyPressed_flag as byte
+dim nextKeyDelay_counter as word
+
+
+dim key                          as byte external
+dim query_extended_flag as byte external
+
+
+
+
+sub procedure CoreTimerInit()
+sub procedure OpenCoreTimer(dim TOGGLES_PER_SEC as longword)
+sub procedure UpdateCoreTimer(dim period as longword)
+sub function ReadCoreTimer() as longword
+sub procedure WriteCoreTimer(dim CT_timer as longword)
+sub procedure _CoreTimerHandler() iv IVT_CORE_TIMER ilevel 7 ics ICS_AUTO 'srs 'SRS
+
+
+implements
+
+sub procedure CoreTimerInit()
+'Set up core timer -----------------------------
+    ' Set up timer interrupt
+    CTIP2_bit = 1     ' prio 7
+    CTIP1_bit = 1     '
+    CTIP0_bit = 1     '
+    '
+    CTIS1_bit = 1     ' sub prio = 3
+    CTIS0_bit = 1     '
+    '
+    CTIF_bit  = 0     ' CLEAR int FLAG                                     '
+    CTIE_bit  = 1     ' enable Core Timer Interrupts
+    my_counter = 0
+    '
+    sector_counter = 0
+    zoom_counter = 0
+    progress_counter = 0
+    progress_level = 0
+    heading_counter = 0
+    pann_counter = 0
+    '
+    FailSafeCounter = 0
+    
+    PAN_FailSafeCounter = 0
+    CAR_SW1 = 0
+    '
+    printTxFlag = 0
+    printStbyFlag = 0
+    txIcon_counter = 0
+    '
+    keyPressed_flag = 0
+    nextKeyDelay_counter = 0
+    
+End sub
+
+' *********************************************************************
+' * Core Timer Control Interrupt Functions
+' * Function:        void OpenCoreTimer(unsigned int period)
+' * PreCondition:    None
+' * Inputs:             ticks per second   - word var (i.e 100 ticks = 10ms period)
+' * Output:          None
+' * Side Effects:    None
+' * Overview:        None
+' ********************************************************************
+sub procedure OpenCoreTimer(dim TOGGLES_PER_SEC as longword)
+    SYS_FREQ        = 1000 * Get_Fosc_kHz()              ' frequency in hertz
+    CORE_TICK_RATE  = (SYS_FREQ / 2) / TOGGLES_PER_SEC   ' i.e. 400,000
+   ' clear the count reg
+    CP0_SET(CP0_COUNT, 0x0)
+    ' set up the period in the compare reg
+    CP0_SET(CP0_COMPARE, CORE_TICK_RATE)
+    '
+end sub
+
+' *********************************************************************
+' * Core Timer
+' * Function:        void UpdateCoreTimer(unsigned int period)
+' * PreCondition:    None
+' * Inputs:             period - 32 bit value for the timer
+' * Output:          None
+' * Side Effects:    None
+' * Overview:        None
+' ********************************************************************
+sub procedure UpdateCoreTimer(dim period as longword)
+    ' set up the period in the compare reg
+    CP0_SET(CP0_COMPARE, period)
+end sub
+
+'******************************************************************************
+' * Function:        unsigned int ReadCoreTimer(void)
+' * Description:     Returns the current Core Timer value.
+' * PreCondition:    None
+' * Inputs:             None
+' * Output:          Count value.
+' * Example:             ReadCoreTimer()
+' *****************************************************************************
+sub function ReadCoreTimer() as longword
+    dim CT_timer as longword
+    'get the count reg
+    CT_timer = CP0_GET(CP0_COUNT)
+    result = CT_timer
+end sub
+
+' ******************************************************************************
+' * Function:        void WriteCoreTimer(unsigned int value)
+' * Description:     Loads 32-bit value into CoreTimer.
+' * PreCondition:    None
+' * Inputs:             value: The value to be loaded.
+' * Output:          None
+' * Example:             WriteCoreTimer(0x1234)
+' *****************************************************************************/
+sub procedure WriteCoreTimer(dim CT_timer as longword)
+    ' set the count reg
+    CP0_SET(CP0_COUNT, CT_timer)
+end sub
+
+' ******************************************************************************
+' * Function:        _CoreTimerHandler
+' * Description:     Core Timer Service Interrupt
+' * PreCondition:    None
+' * Inputs:
+' * Output:          None
+' * Example:
+' *****************************************************************************/
+sub procedure _CoreTimerHandler() iv IVT_CORE_TIMER ilevel 7 ics ICS_AUTO 'srs '
+       EI()
+       '
+       CTIF_bit = 0
+       WriteCoreTimer(0)
+       UpdateCoreTimer(CORE_TICK_RATE)
+       '========================================================================
+       ' Main Core Heart Pulse
+       inc(my_counter)
+       if my_counter >= 5000 then   ' ie 1/2 sec at 10ms tick       ' 500@1ms   .. 5000@100uS... etc
+          Led1tog = 1
+          my_counter = 0
+       end if
+       '========================================================================
+       if printTxFlag = 1 then
+          inc(txIcon_counter)
+          if query_extended_flag = 3 then
+             if txIcon_counter >= 500 then
+                 txIcon_counter = 0
+                 printTxFlag = 0
+                 printStbyFlag = 1
+             end if
+          else
+              if txIcon_counter >= 4000 then
+                 txIcon_counter = 0
+                 printTxFlag = 0
+                 printStbyFlag = 1
+              end if
+          end if
+       end if
+       '------------------------------------------------------------------------
+       if keyPressed_flag = 1 then        ' protection on key repeats
+          inc(nextKeyDelay_counter)
+          if nextKeyDelay_counter >= 6000 then   ' 200ms
+             nextKeyDelay_counter = 0
+             keyPressed_flag = 0
+             Key = $FF
+             CNIF_bit = 0
+             CNIE_bit = 1              ' re enable CN interrupts
+          end if
+       end if
+       
+
+       '
+end sub
+
+
+
+
+
+end.

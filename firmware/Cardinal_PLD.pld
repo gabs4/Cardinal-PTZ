@@ -1,0 +1,18 @@
+'*******************************************************************************
+' * Project name:
+'     Cardinal  - Keypad
+' * Target Platform:
+'     PIC32
+' * Copyright:  Gabi Mihaila
+'*******************************************************************************
+'        Author:         Gabi Mihaila
+'        Copyright       Gabi Mihaila 2013
+'*******************************************************************************
+
+'mikroedebug
+'development
+'SerialDebug
+deltaEncode_Average
+'average_midpot
+updateFocus_onTimer
+'print_pots_values

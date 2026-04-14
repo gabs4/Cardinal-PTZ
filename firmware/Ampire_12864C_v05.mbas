@@ -1,0 +1,1178 @@
+                               module Ampire_12864C_v05
+
+
+include "CEREBOT_KEYPAD_IO_v01"        ' Board I/O pins declarations
+'include "glcd_fonts_v01"
+
+
+'*******************************************************************************
+'* Declarations (globals):
+'*******************************************************************************
+
+' symbols declarations
+
+symbol glcd_data = lo(PortE)
+
+' KS0108 commands...
+Symbol cmdGlcdOn = 63              'lcd on/off control
+Symbol cmdGlcdOff = 62
+Symbol cmdGlcdPage = 184
+Symbol cmdGlcdColumn = 64
+Symbol cmdGlcdRam = 192
+
+Symbol cPenColorWhite = 0
+Symbol cPenColorBlack = 1
+symbol FONT_HEADER_SIZE = 7
+
+'Symbol cPenModeNormal = 0
+'Symbol cPenModeCopy = 1
+'Symbol cPenModeXor = 2
+
+
+
+' constants declarations
+
+const GLCD_Page_Width = 64
+const GLCD_Total_Screen_Width = 128   ' Screen Width in Pixels
+const GLCD_Total_Screen_Height = 64     ' Screen Height in Pixels
+const GLCD_Single_Screen_Height = 64
+' structures declarations
+
+structure lcdCoordinates
+    dim x as byte
+    dim y as byte
+    dim page as byte
+end structure
+
+structure  Flagsbits
+    dim AutoLineFeed as byte ' Font routines should use implicit linefeed And wrap around glcd_Window
+    dim FixedFont    as byte ' == 0 fonts painted proportional, == 1 fonts painted in fixed pitch
+    dim Clipping     as byte ' activate clipping
+end structure
+
+' variables declarations
+
+'DIM glcd_data AS BYTE AT PORTE
+
+dim screenBuffer as byte[1024]  ' asta e bufferul ecranului
+
+
+'dim lcdCoord as lcdCoordinates
+
+dim glcd_Flagsbits As Flagsbits
+
+
+Dim glcd_Cursor_Y As Byte 'System                ' HOLDS THE VALUE FOR Y ROWS
+Dim glcd_Cursor_X As Byte
+
+dim glcd_data_dir                 as bit        ' if reading or writting on GLCD data port
+dim bGlcdActiveController         As Byte
+dim bPenColor                     as byte
+'dim xPagePos                      As Byte
+dim pixelcolor                    As Byte             ' color
+'
+dim memByteRow                    as byte
+dim memByteBit                    as byte
+dim memByteNr                     as word
+dim memByteTemp                   as byte ' copy
+'dim memByte                       as byte[1024]
+Dim glcd_FontFirstChar             As Byte     ' first defined character in selected font
+Dim glcd_FontLastChar              As Byte     ' last defined character in selected font
+Dim glcd_FontWidth                 As Byte     ' character width for fixed pitch of selected font
+Dim glcd_FontHeight                As Byte     ' character height of selected font
+Dim glcd_FontBitsPixel             As Byte     ' color depth of selected font, if MSB is set the font is compressed
+Dim glcd_FontSize                  As Word     ' Font size
+Dim glcd_Clip_x1                   As Byte
+Dim glcd_Clip_x2                   As Byte
+Dim glcd_Clip_y1                   As Byte
+Dim glcd_Clip_y2                   As Byte
+Dim glcd_FontData                  as longword            ' STORES OUT THE START OF THE LOOKUP TABLE FOR THIS FONT
+'Dim FONT_NAME                      As  glcd_FontData   ' Font Table Address
+'Dim glcd_Cursor_Y                  As Byte                 ' HOLDS THE VALUE FOR Y ROWS
+'Dim glcd_Cursor_X                  As Byte                ' HOLDS THE VALUE FOR X COLS
+Dim glcd_Window_x1                 As Byte
+Dim glcd_Window_x2                 As Byte
+Dim glcd_Window_y1                 As Byte
+Dim glcd_Window_y2                 As Byte
+Dim charwidth                      As Byte
+Dim width                          As Byte
+Dim _i                             As Byte
+Dim bitspixel                      As Byte
+Dim bitsmask                       As Byte
+Dim bits                           As Word
+Dim bits_tWord                     As Byte
+Dim bitscount                      As Byte
+Dim table                          As Byte[4]
+Dim padding                        As Byte
+Dim index                          As longword
+Dim index_byte                     As Byte
+Dim pixelcount                     As Byte
+Dim clipinvalid                    As Byte
+Dim xx                             As Byte            '     glcdCoord_t xx;
+Dim yy                             As Byte            '     glcdCoord_t yy;
+Dim ppx                            As Byte
+Dim ppy                            As Byte
+Dim clipY                          As Byte             ' glcdCoord_t type
+Dim stopY                          As Byte
+Dim stopX                          As Byte
+Dim Color                          As Byte
+Dim glcd_Cursor_X_temp             As Byte
+Dim glcd_Cursor_Y_temp             As Byte
+
+Dim intermed_index                 as ^const byte
+dim myTpointer as longword
+dim _t as byte
+dim _hh as                         ^const byte
+
+dim bytesPerChar as byte   ' holds the number of bytes that the char is drawn
+dim byteToskip as byte
+'
+dim yPage as byte
+dim xPagePos as byte
+
+dim PanResponse_Flag as byte external
+
+'-------------------------------------------------------------------------------
+' procedures declarations
+sub procedure glcdDataportDir(dim datadir as byte)
+sub procedure strobeE()
+sub function  busyFlag() as byte    ' returns if the glcd is ready for new command
+sub procedure glcdWriteData(dim bGlcdDataByte As Byte)
+sub procedure glcdWriteCommand(dim bGlcdDataByte As Byte)
+sub procedure glcdCheckPage()
+sub procedure glcdInit()
+sub function  glcdReadByte() as byte
+sub procedure GLCDSetCursorPos(dim xpos as byte, dim ypos as byte)
+sub function  glcdReadByteAT(dim mxpos as byte, dim mypos as byte) as byte 'As Byte
+sub procedure glcdWriteByteAt(dim nxpos as byte, dim nypos as byte,dim bGlcdDataByte As Byte)
+sub procedure put_pixel(dim axpos as byte, dim aypos as byte, dim pixColor as byte )
+sub procedure selectFont(dim fontNr as ^const byte)
+sub procedure glcdCls()
+sub procedure glcdNewLine()
+sub procedure glcdPrintChar(dim _charToPrint as char)
+
+
+sub procedure glcd_onoff(dim onoff as byte)
+
+sub function getElement(dim elementNumber as ^word)as byte
+sub procedure putElement(dim _elementNumber as ^word, dim _elementVal as byte)
+sub procedure drawHline(dim x0,y,x1,pen as byte)
+sub procedure drawLine(dim x0, y0, x1, y1, pen as byte)
+
+sub procedure printC( dim x, y as byte, dim setFont as ^const byte, dim byref ascii_string as string[30] )
+sub procedure printD( dim x, y as byte, dim setFont as ^const byte, dim  valoare as longword )
+
+sub procedure glcdDoFillRect (dim x1, y1, x2, y2, pColor as byte)
+sub procedure printABS ( dim x, y as byte, dim setFont as ^const byte, dim  valoare as longword )
+
+implements
+
+
+
+
+
+
+
+
+
+
+
+sub function getElement(dim elementNumber as ^word)as byte       ' 1024 elements
+
+    result = 0
+end sub
+
+
+sub procedure putElement(dim _elementNumber as ^word, dim _elementVal as byte)
+
+end sub
+
+
+
+
+sub procedure glcdDataportDir(dim datadir as byte)
+    if datadir = 0 then    ' output/write
+       GLCD_D0_Direction = 0
+       GLCD_D1_Direction = 0
+       GLCD_D2_Direction = 0
+       GLCD_D3_Direction = 0
+       GLCD_D4_Direction = 0
+       GLCD_D5_Direction = 0
+       GLCD_D6_Direction = 0
+       GLCD_D7_Direction = 0
+    end if
+    if datadir = 1 then    ' input/read
+       GLCD_D0_Direction = 1
+       GLCD_D1_Direction = 1
+       GLCD_D2_Direction = 1
+       GLCD_D3_Direction = 1
+       GLCD_D4_Direction = 1
+       GLCD_D5_Direction = 1
+       GLCD_D6_Direction = 1
+       GLCD_D7_Direction = 1
+    end if
+end sub
+
+sub procedure strobeE()
+    GLCD_EN = 1
+    'delay_1us()
+    nop nop nop nop 'nop nop nop nop
+    nop nop nop nop
+    nop nop nop nop
+    '
+    GLCD_EN = 0
+end sub
+
+sub function busyFlag() as byte    ' returns if the glcd is ready for new command
+    dim loop_count_a as byte
+
+    glcdDataportDir(1)  ' input
+    GLCD_RS = 0   ' Instruction Data
+    GLCD_RW = 1   ' Switch To Read mode
+
+    #ifdef mikroedebug then
+        for loop_count_a = 0 to 1'255
+            strobeE()
+            if glcd_data.7 = 1 then
+               result = 1
+            else
+               result = 0
+               exit
+            end if
+        next loop_count_a
+    #else
+        do
+            StrobeE()
+        loop until glcd_data.7 = 0
+        RESULT = 0
+    #endif
+end sub
+
+'****************************************************************************
+'* Name     : glcdWriteData
+'* Purpose  : Write a data byte to GLCD
+'* Requires : bGlcdDataByte to be set before calling sub
+'* Note     : Writes data at current location
+'****************************************************************************
+sub procedure glcdWriteData(dim bGlcdDataByte As Byte)
+   busyFlag()
+   '
+   GLCD_RS = 1                    ' Access display RAM data
+   GLCD_RW = 0                    ' Switch to Write Mode
+   glcdDataportDir(0)             ' make data bus to output
+   glcd_data = bGlcdDataByte      ' Place data on the bus
+   strobeE()                      ' Write to GLCD
+   ' y is increased automatically by 1
+end sub
+
+
+
+'****************************************************************************
+'* Name    : SubWriteCommand
+'* Purpose : Write a Command to GLCD bus
+'****************************************************************************
+sub procedure glcdWriteCommand(dim bGlcdDataByte As Byte)
+   busyFlag()
+   '
+   GLCD_RS = 0                    ' Access instruction mode
+   GLCD_RW = 0                    ' Switch to Write Mode
+   glcdDataportDir(0)         ' make data bus to output
+   glcd_data = bGlcdDataByte      ' Place data on the bus
+   strobeE()                      ' Write to GLCD
+end sub
+
+'****************************************************************************
+'* Name    : GlcdInit
+'* Purpose : Configure the GLCD before use
+'****************************************************************************
+sub procedure glcdInit()
+  GLCD_RST = 1
+  bGlcdActiveController = 255 ' Set out of range value
+  Delay_ms(100)         ' Allow GLCD To settle
+  GLCD_EN = 0              ' Set Enable pin to output and low
+  GLCD_RW = 0              ' Set GLCD_RWPin To Output And Low Command mode
+  GLCD_CS1 = 0             ' Set GLCD_CS1Pin to output And Low Screen (0) Enable/Disable
+  GLCD_CS2 = 0             ' Set GLCD_CS2Pin To Output And Low Screen (1) Enable/Disable
+  '
+  '-----------------------------------------------------------------------------
+  ' adaugat 23/05/2013 - GM - initializare cu respect la bitul4 reset
+  '
+   glcdDataPortDir(1)        ' Set data port to input
+   GLCD_RS = 0
+   GLCD_RW = 1
+   do
+      StrobeE()
+   loop until glcd_data.4 = 0
+   do
+      StrobeE()
+   loop until glcd_data.7 = 0
+   '----------------------------------------------------------------------------
+   glcdWriteCommand(cmdGlcdRam)
+   glcdWriteCommand(cmdGlcdOn)
+   '
+   glcd_Flagsbits.AutoLineFeed = 0     ' auto-feedline enabled or not
+   glcd_Flagsbits.FixedFont = 1
+   glcd_Flagsbits.Clipping = 0
+   '
+   glcd_Clip_x1 = 0
+   glcd_Clip_x2 = GLCD_Total_Screen_Width - 1
+   glcd_Clip_y1 = 0
+   glcd_Clip_y2 = GLCD_Total_Screen_HEIGHT - 1
+
+   glcd_Window_x1 = 0
+   glcd_Window_x2 = GLCD_Total_Screen_Width - 1
+   glcd_Window_y1 = 0
+   glcd_Window_y2 = GLCD_Total_Screen_HEIGHT - 1
+
+end sub
+
+
+
+'****************************************************************************
+'* Name    : ReadByte
+'* Purpose : Read a byte at previously set x, page
+'****************************************************************************
+sub function glcdReadByte() as byte
+   busyFlag()                ' block until not busy
+   glcdDataPortDir(1)        ' Set data port to input
+   GLCD_RS = 1               ' access display RAM data
+   GLCD_RW = 1               ' read Mode
+   GLCD_EN = 1               ' this is strobe
+   'delay_us(1)
+   nop nop nop nop ' nop nop nop nop
+   nop nop nop nop
+   nop nop nop nop
+   '
+   Result = glcd_data   ' Get the data from the display's output register
+   GLCD_EN = 0
+   ' y is increased automatically by 1
+end sub
+
+
+
+
+'****************************************************************************
+'* Name    : GetData
+'* Purpose : Read byte from GLCD
+'  Fills ResultByte Variable
+'****************************************************************************
+sub function glcdReadByteAT(dim mxpos as byte, dim mypos as byte) as byte 'As Byte
+    GLCDSetCursorPos(mxpos, mypos)
+    result = glcdReadByte() '     ' I still do not get it why needs two times reading this byte
+    result = glcdReadByte() '
+end sub
+
+'****************************************************************************
+'* Name    : WriteByte
+'* Purpose : Write a byte at x, page
+'****************************************************************************
+sub procedure glcdWriteByteAt(dim nxpos as byte, dim nypos as byte,dim bGlcdDataByte As Byte)
+     '
+     busyFlag()
+     GLCDSetCursorPos(nxpos, nypos)
+     GlcdWriteData(bGlcdDataByte)
+end sub
+
+
+'****************************************************************************
+'* Name    : glcdCheckPage
+'* Purpose : Calculates and selects controller chip
+'* Note    : Must add skip if screen 1 only could connect GLCD_CS1Pin to 5V+
+'****************************************************************************
+sub procedure glcdCheckPage()
+    '
+    If glcd_Cursor_X < GLCD_Page_Width Then
+      If bGlcdActiveController <> 0 Then
+        GLCD_CS1 = 0
+        GLCD_CS2 = 1
+        bGlcdActiveController = 0
+      End If
+    Else
+      If bGlcdActiveController <> 1 Then
+        GLCD_CS1 = 1
+        GLCD_CS2 = 0
+        bGlcdActiveController = 1
+      End If
+    End If
+    '
+end sub
+
+'****************************************************************************
+'* Name    : GLCDSetCursorPos
+'* Purpose : Set GLCD x and y positions
+'****************************************************************************
+sub procedure GLCDSetCursorPos(dim _xpos as byte, dim _ypos as byte)
+   glcd_Cursor_X = _xpos
+   '
+   busyFlag()
+   glcdCheckPage()                               ' Get & set correct Controller
+   '
+   yPage = _ypos >> 3 ' / 8
+   xPagePos = _xpos mod GLCD_Page_Width          ' ok for positioning x axis
+   '
+   glcdWriteCommand(cmdGlcdColumn or xPagePos )  ' Set x position Column
+   glcdWriteCommand(cmdGlcdPage or yPage )       ' Set y position Page
+end sub
+
+
+sub procedure put_pixel(dim axpos as byte, dim aypos as byte, dim pixColor as byte )
+  If axpos < GLCD_Total_Screen_Width Then
+    If aypos< GLCD_Total_Screen_Height Then
+       '
+       memByteRow = aypos >> 3 '/ 8        ' Y page (0 to 7)    12->1
+       memByteBit = aypos mod 8      ' pixel bit pos      12//8 = 4
+       '
+       memByteTemp = glcdReadByteAt(axpos, aypos)                    ' aici face inc la Y
+       '
+       If pixColor = 0 Then
+         memByteTemp.memByteBit = 0
+       end if
+       if pixcolor = 1 then
+         memByteTemp.memByteBit = 1
+       End If
+       '
+       GLCDSetCursorPos( axpos, aypos)    ' reposition cursor
+       glcdWriteData(memByteTemp)
+    End If
+  End If
+end sub
+
+
+
+
+sub procedure glcdCls()
+    dim PagesCount as byte
+    dim y as byte
+    dim x as byte
+
+    PagesCount = GLCD_Single_Screen_Height >> 3 '/ 8
+    ' Enable all displays and write to all
+    GLCD_CS1 = 0
+    GLCD_CS2 = 0
+    glcdWriteCommand(cmdGlcdOff)
+    y = 0
+    do
+        glcdWriteCommand(cmdGlcdPage or y)
+        x = 0
+        do
+           glcdWriteCommand(cmdGlcdColumn or x)
+           glcdWriteData($00)
+           'GlcdWriteData($8e)
+           Inc(x)
+        Loop Until x > GLCD_Page_Width - 1
+        Inc(y)
+    Loop Until y >  PagesCount - 1
+
+    glcdWriteCommand(cmdGlcdRam)
+    glcdWriteCommand(cmdGlcdOn)
+
+    bGlcdActiveController = 255 ' Set out of range value
+end sub
+
+
+
+sub procedure glcdPrintChar(dim _charToPrint as char)
+
+  ' is the character defined in the font and a font selected?
+    If _charToPrint < glcd_FontFirstChar Then
+        exit
+    End If
+    If _charToPrint > glcd_FontLastChar Then
+        exit
+    End If
+    If glcd_FontSize = 0 Then
+        exit
+    End If
+  ' is the character in the font declared but not defined?
+    myTpointer = glcd_FontData + FONT_HEADER_SIZE + _charToPrint - glcd_FontFirstChar
+    intermed_index = myTpointer
+    charwidth = intermed_index^
+    If charwidth = 0 Then
+        exit'
+    End If
+  ' all characters have at right, a small implicit empty column
+    width = charwidth '
+    If _charToPrint < 128 Then
+       Inc (width) '
+    End If
+
+  ' if we are to draw the font with fixed width then set the width accordingly
+    If glcd_Flagsbits.FixedFont = 1 then
+       if width <= glcd_FontWidth Then       ' if char width < font width
+          width = glcd_FontWidth             ' make it = font width
+       end if
+    End If
+
+  ' adjusts the drawn characters in the character window adding a linefeed
+    If glcd_Flagsbits.AutoLineFeed = 1 then
+       if (glcd_Cursor_X + width) >= glcd_Window_x2 Then
+          glcdNewLine()
+       end if
+    End If
+  ' is the character positioned inside the visible area ?
+    If glcd_Cursor_X > glcd_Clip_x2 Then
+        exit
+    End If
+    If glcd_Cursor_Y > glcd_Clip_y2 Then
+        exit
+    End If
+    ' ABSOLUTE CURSOR POSITION
+    xx = glcd_Cursor_X  '  make a copy of actual cursor position
+    yy = glcd_Cursor_Y '
+
+    glcd_Cursor_X = glcd_Cursor_X + width '    Prepare next x coord for the next char on line
+
+    ' make copies for the cursor coordinates
+    glcd_Cursor_X_temp = glcd_Cursor_X
+    glcd_Cursor_Y_temp = glcd_Cursor_Y
+
+  ' is the character positioned inside the visible area ?
+    If xx > glcd_Clip_x2 Then
+        exit'
+    End If
+    If (yy + glcd_FontHeight) < glcd_Clip_y1 Then
+        exit'
+    End If
+
+
+  '===========================================================================
+  ' If FixedFont must be centered within the characters glcd_FontWidth, but only
+  ' if the sign is smaller than glcd_FontWidth. We will also fill the same right
+  ' and left edges of the character, again only if the background color is not transparent.
+  '
+    _i = 0
+    '
+    If (glcd_Flagsbits.FixedFont = 1 ) and (width > charwidth) then
+        _i = (width - charwidth) >> 1 '/ 2       ' spatiul stanga sau dreapta de centrare pe mijloc font width
+       ' glcdDoFillRect(xx , yy,      xx + _i -1 ,     yy + glcd_FontHeight -1,      cPenColorWhite)
+        glcdDoFillRect(xx , yy,      xx + _i   ,     yy + glcd_FontHeight -1,      cPenColorWhite)
+        xx = xx + _i                       ' pozitionare de scris noul caracter
+    end if
+
+    _i = width - charwidth - _i    ' aici se sterge cu un dreptunghi spatiul pentu caracterul de scris ... !!!
+    ' _i = 8 - 2 - 0 = 6
+
+    If _i > 0 then
+      'glcdDoFillRect(xx + charwidth, yy, xx + charwidth + _i -1, yy + glcd_FontHeight -1, cPenColorWhite)
+      glcdDoFillRect(xx + charwidth - 1, yy, xx + charwidth + _i , yy + glcd_FontHeight -1, cPenColorWhite)
+      'glcdDoFillRect(xx ,    yy,      xx + charwidth + _i  ,     yy + glcd_FontHeight -1,      cPenColorWhite)
+    end if
+
+   '============================================================================
+
+
+
+  '  the actual character can be drawn?
+    If xx > glcd_Clip_x2 Then
+        exit
+    End If
+    If (xx + charwidth) < glcd_Clip_x1 Then
+        exit
+    End If
+  '
+    bitspixel = glcd_FontBitsPixel and $7F            ' Bits per Pixel   asta ar trebui sa fie 1
+    bitsmask = $FF >> (8 - bitspixel)                 ' Bitmask for color
+                                                      ' Bitmask = 1 daca avem 1 bit per pixel
+
+   ' ALL reads in the font memory are structured so that they all blocks
+   ' Bytes carried out sequentially. This is important and very well optimized for example. I2C EEPROM.
+
+'    If glcd_FontBitsPixel.7 = 1 Then
+'        ' COMPRESSED FONTS
+'        ' Get the length of the RLE BytePadding table and calculate the Byteindex to the data.
+'        ' This reading has an additional overhead of 4 bytes for compressed fonts.
+'        ' For compressed fonts no left clipping can be done: (
+'
+'        myTpointer = glcd_FontData + FONT_HEADER_SIZE
+'        myTpointer = myTpointer + glcd_FontLastChar - glcd_FontFirstChar
+'        myTpointer = myTpointer + 1
+'        intermed_index = myTpointer
+'        padding  = intermed_index^
+'        Inc(intermed_index)
+'        table[0] = 1
+'        table[1] = intermed_index^
+'        Inc(intermed_index)
+'        table[2] = intermed_index^
+'        Inc(intermed_index)
+'        table[3] = intermed_index^
+'        Inc(intermed_index)
+'        '
+'        index = 0
+'        _i = glcd_FontFirstChar
+'        While _i < _charToPrint
+'            index_byte = intermed_index^
+'            index = index + index_byte
+'            Inc(intermed_index)
+'            Inc (_i)
+'        Wend
+'        index = index * padding
+'        myTpointer = glcd_FontLastChar - glcd_FontFirstChar + 3
+'        myTpointer = myTpointer  * 2
+'        myTpointer = myTpointer  +  glcd_FontData + FONT_HEADER_SIZE
+'        myTpointer = myTpointer  + index
+'        intermed_index = myTpointer
+'        bits = intermed_index^
+'        bitscount = 8
+'    end if
+
+
+    If glcd_FontBitsPixel.7 = 0 Then
+    ' UNCOMPRESSED FONTS
+    ' now calculate the bit index to the bit data in the font
+        myTpointer = glcd_FontData + FONT_HEADER_SIZE
+        intermed_index = myTpointer
+        index = 0
+        _i = glcd_FontFirstChar
+        While _i < _charToPrint
+             index_byte = intermed_index^        ' here we read the char width ????
+             index = index + index_byte
+             Inc(intermed_index)
+             Inc (_i)
+        Wend
+        ' Left clipping into account, only possible with uncompressed fonts
+        If xx < glcd_Clip_x1 Then
+            _t = glcd_Clip_x1 - xx
+            index = index + _t
+            charwidth = charwidth - _t
+            xx = glcd_Clip_x1
+        End If
+        index = index * glcd_FontHeight *  bitspixel
+    ' would position the data's first byte font files with a sign and get the first bits
+        bitscount = index mod 8
+        index = index >> 3 '/ 8
+        myTpointer = glcd_FontData + FONT_HEADER_SIZE
+        myTpointer = myTpointer + glcd_FontLastChar - glcd_FontFirstChar
+        myTpointer = myTpointer  + 1 + index
+        intermed_index = myTpointer
+        bits = intermed_index^                     ' here we read the first bits of font data to display '
+        bits = bits >> bitscount
+        bitscount = 8 - bitscount
+    End If
+  ' we send the bit data of each pixel in the yy direction of each Column
+    pixelcount = 0                                  ' Number of pixels to be set
+    pixelcolor = 0                                  ' to be set pixel color
+    clipinvalid = 1                                 ' Validity of the address pointers on the GLCD
+    clipY = 0
+    stopY = glcd_Cursor_Y + glcd_FontHeight - 1      ' lowest pixel line of the character
+    stopX = xx + charwidth - 1
+
+  ' right clipping account
+    If stopX > glcd_Clip_x2 Then
+        stopX = glcd_Clip_x2
+    End If
+
+    xx = xx
+    Do 'Repeat
+            If clipY = (clipY or glcd_Cursor_Y) Then
+                clipinvalid = 1'
+            End If
+            yy = glcd_Cursor_Y
+            Do 'Repeat
+                If pixelcount = 0 Then
+                    If bitscount <= 8 Then
+                        Inc(intermed_index)
+                        bits_tWord = intermed_index^       ' read a byte
+                        bits = bits or (bits_tWord << bitscount)
+                        bitscount = bitscount + 8
+                    End If
+                    If glcd_FontBitsPixel.7 = 1 Then            ' if the character font is compressed
+                        pixelcount = table[bits and 3]
+                        bits = bits >> 2
+                        bitscount = bitscount - 2
+                    Else
+                        Inc (pixelcount)
+                    End If
+                    If bitspixel <= 3 Then
+                        pixelcolor = bits and bitsmask '
+                        If pixelcolor > 1 Then   ' color correction if more bits per pixel than necessary
+                            pixelcolor = 1
+                        End If
+                    End If
+                    bits = bits >> bitspixel '
+                    bitscount = bitscount - bitspixel '
+                End If
+                Dec (pixelcount)
+                If  yy >= glcd_Clip_y1 then
+                    if yy <= glcd_Clip_y2 then
+                       if xx >= glcd_Clip_x1 Then
+                          If clipinvalid = 1 Then
+                              clipY = yy
+                              clipinvalid = 0
+                          End If
+                          put_Pixel(xx, yy, pixelcolor)
+                       end if
+                    end if
+                Else
+                    clipinvalid = 1
+                End If
+                Inc (yy)
+            Loop Until yy = stopY + 1
+
+            Inc (xx)
+    Loop Until xx = stopX + 1
+ '
+
+    GLCDSetCursorPos( glcd_Cursor_X_temp , glcd_Cursor_Y_temp )  ' reposition the cursor for the next char
+
+end sub
+
+
+sub procedure glcd_onoff(dim onoff as byte)
+    GLCD_EN = 0
+    GLCD_RS = 0
+    GLCD_RW = 0
+    Delay_1us()
+    GLCD_EN = 1
+    if onoff = 1 then
+       glcd_data = %00111111 ' if on
+    end if
+    if onoff = 0 then
+       glcd_data = %00111110 ' if on
+    end if
+    Delay_1us()
+    GLCD_EN = 0
+    GLCD_RW = 1
+    Delay_1us()
+    GLCD_EN = 1
+
+end sub
+
+
+
+sub procedure printC ( dim x, y as byte, dim setFont as ^const byte, dim byref ascii_string as string[30] )
+    dim i as byte
+    dim mychar as char
+    ' select font
+    selectfont(setfont)
+    ' pozition cursor for char writting
+    GLCDSetCursorPos(x,y)
+    glcd_Cursor_x = x
+    glcd_Cursor_Y = y
+    '
+    i = 0
+    mychar = ascii_string[i]
+    While mychar <> 0
+          glcdprintChar(mychar)
+          inc(i)
+          mychar = ascii_string[i]
+    Wend
+    '
+end sub
+
+
+
+
+sub procedure printD ( dim x, y as byte, dim setFont as ^const byte, dim  valoare as longword )
+    dim ascii_string as string[30]
+    dim i as byte
+    dim mychar as char
+
+    LongWordToStr(valoare, ascii_string)
+    ' select font
+    selectfont(setfont)
+    ' pozition cursor for char writting
+    GLCDSetCursorPos(x,y)
+    glcd_Cursor_x = x
+    glcd_Cursor_Y = y
+    '
+    i = 0
+    mychar = ascii_string[i]
+    While mychar = " "
+          inc(i)
+          mychar = ascii_string[i]
+    Wend
+
+    While mychar <> 0
+          glcdprintChar(mychar)
+          inc(i)
+          mychar = ascii_string[i]
+    Wend
+    '
+end sub
+
+
+sub procedure printABS ( dim x, y as byte, dim setFont as ^const byte, dim  valoare as longword )
+    dim ascii_string as string[30]
+    dim i as byte
+    dim m as byte
+    dim mychar as char
+
+    LongWordToStr(valoare, ascii_string)
+    ' select font
+    selectfont(setfont)
+    ' pozition cursor for char writting
+    GLCDSetCursorPos(x,y)
+    glcd_Cursor_x = x
+    glcd_Cursor_Y = y
+    '
+    i = 0
+    mychar = ascii_string[i]
+    While mychar = " "
+          inc(i)
+          mychar = ascii_string[i]
+    Wend
+    '
+    m = 0
+    While mychar <> 0
+          if (valoare > 0) and (valoare < 10) then
+            if m = 0 then
+               glcdprintChar("0")
+               glcdprintChar(".")
+               glcdprintChar("0")
+            end if
+          end if
+          if (valoare >= 10) and (valoare < 100) then
+            if m = 0 then
+               glcdprintChar("0")
+               glcdprintChar(".")
+            end if
+          end if
+          '
+          glcdprintChar(mychar)
+          inc(i)
+          inc(m)
+          '
+
+          if (valoare >= 100) and (valoare < 1000) then
+            if m = 1 then
+               glcdprintChar(".")
+            end if
+          end if
+          if (valoare >= 1000) and (valoare < 10000) then
+            if m = 2 then
+               glcdprintChar(".")
+            end if
+          end if
+          if valoare >= 10000 then
+            if m = 3 then
+               glcdprintChar(".")
+            end if
+          end if
+
+          '
+          mychar = ascii_string[i]
+    Wend
+    '
+end sub
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+'
+'
+'
+'LCD_Type = Graphic              ' use this declaration as code make use of compiler's hijacked PRINT command
+''
+''=====================   O P T I O N S   ===============================
+'$define use_drawLine                        ' user code make use of drawLine graphic function. Comment If Not needed
+'$define use_drawRectangle                   ' user code make use of drawRectangle graphic function. Comment If Not needed
+'$define use_drawCircle                      ' user code make use of drawCircle graphic function. Comment If Not needed
+'$define use_fillRectangle                   ' user code make use of fillRectangle graphic function. Comment If Not needed
+'$define use_fillCircle                      ' user code make use of fillCircle graphic function. Comment if not needed
+''
+'$define use_AutoLineFeed                    ' enable this function if AutoLineFeed needed in user code
+''============================
+''    Fonts to be used
+''============================
+'$define use_Font_f8x8                       ' will use the font stored in file "f8x8.inc"
+''$define use_Font_clock24x49                 ' will use the Font stored in file "Clock24x49.inc"
+'$define use_Font_f13x16                     ' will use the Font stored in file "f13x16.inc"
+'$define use_Font_f8x11                      ' will use the Font stored in file "f8x11.inc"
+'$define use_Font_f12x12                     ' will use the Font stored in file "f12x12.inc"
+''$define use_Font_f9x14                      ' will use the Font stored in file "f9x14.inc"
+'$define use_Font_decode6x5                  ' will use the Font stored in file "decode6x5.inc"
+'$define use_Font_arrows15x18                  ' will use the Font stored in file "arrows15x18.inc"
+''
+''==============================================================================
+'Symbol Nokia_WIDTH     84
+'Symbol Nokia_HEIGHT    48
+''==============================================================================
+''         NOKIA DRIVER DECLARES
+''==============================================================================
+''
+''Dim CMD_BYTE As Byte
+''
+'Dim COMMAND_BYTE As Byte System                 ' USED TO SEND A COMMAND TO NOKIA 3310 LCD
+'Dim glcd_Cursor_Y As Byte System                ' HOLDS THE VALUE FOR Y ROWS
+'Dim glcd_Cursor_X As Byte System                ' HOLDS THE VALUE FOR X COLS
+'Dim WORD_TEMP As Word                           ' DUMMY VAR
+'Dim SPP_Resp_Nokia As Byte
+'Dim _charToPrint As Byte
+'Dim CONTRAST As Byte
+''----------------
+'Dim GEN As Byte System                          ' used with #disable PRINT
+'Dim _GLCD_FONT As Byte System
+'Dim PRINTING_FONT As Word System
+'Dim _GLCD_FLAG As Byte System
+'Dim PP0 As Byte System
+'Dim PP0_temp As Byte
+'Dim PP0h As Byte System
+'Dim PP0h_temp As Byte
+'Dim PP0hh As Byte System
+'Dim PP0hh_temp As Byte
+'Dim PP0hhh As Byte System
+'Dim PP0hhh_temp As Byte
+'Dim PP2 As Byte System
+'Dim PP2_temp As Byte
+'Dim PP2h As Byte System
+'Dim PP2h_temp As Byte
+'Dim PP2hh As Byte System
+'Dim PP2hh_temp As Byte
+'Dim PP2hhh As Byte System
+'Dim PP2hhh_temp As Byte
+'Dim PP7 As Byte System
+'Dim PP7_temp As Byte
+'Dim PP7h As Byte System
+'Dim PP7h_temp As Byte
+'Dim PP7hh As Byte System
+'Dim PP7hh_temp As Byte
+'Dim PP7hhh As Byte System
+'Dim PP7hhh_temp As Byte
+''------------------------------------------------------------------------------
+'Dim memByte[504] As Byte
+'
+'Dim memByteRow As Byte
+'Dim memByteBit As Byte
+'Dim memByteNr As Word
+'Dim memByteTemp As Byte System
+'Dim Element#No As Word
+'Dim PValue As Byte
+'Dim FSR0 As FSR0L.Word
+''
+
+'Dim xx           As Byte            '     glcdCoord_t xx'
+'Dim yy           As Byte            '     glcdCoord_t yy'
+'Dim ppx As Byte
+'Dim ppy As Byte
+'Dim pixelcolor  As Byte             ' color
+'Dim clipY       As Byte             ' glcdCoord_t type
+'Dim stopY       As Byte'
+'Dim stopX       As Byte'
+'Dim Color As Byte
+''
+
+'' structure  glcd_Flagsbits
+'Dim glcd_Flagsbits As Byte    ' with the following structure column_bits
+'$define AutoLineFeed 0        ' Font routines should use implicit linefeed And wrap around glcd_Window
+'$define FixedFont    1        ' == 0 fonts painted proportional, == 1 fonts painted in fixed pitch
+'$define Clipping     2        ' activate clipping
+''
+
+'$define FONT_HEADER_SIZE 7
+''
+'Dim _t As Byte
+'Dim glcd_Window_x1      As Byte
+'Dim glcd_Window_x2      As Byte  '
+'Dim glcd_Window_y1      As Byte
+'Dim glcd_Window_y2      As Byte
+'Dim glcd_Cursor_X_temp As Byte
+'Dim glcd_Cursor_Y_temp As Byte
+''
+'' graphical functions variables
+'Dim x0                As Byte    ' used in drawLine , drawCircle
+'Dim y0                As Byte    ' used in drawLine , drawCircle
+'Dim x1                As Byte    ' used in drawLine , drawCircle
+'Dim y1                As Byte    ' used in drawLine , drawCircle
+''
+'Dim dx                As Dword   ' drawLine
+'Dim dy                As Dword   ' drawLine
+'Dim stepx             As Dword   ' drawLine
+'Dim stepy             As Dword   ' drawline
+'Dim dx2               As Dword   ' drawline
+'Dim dy2               As Dword   ' drawLine
+'Dim pen               As Byte    ' drawLine
+'Dim y0t               As Byte    ' drawline
+'Dim err               As Dword   ' drawline, drawCircle
+''
+'Dim _X                As Byte    ' drawCircle
+'Dim _Y                As Byte    ' drawCircle
+'Dim radius            As Byte    ' drawCircle, fillCircle
+'Dim parL              As Byte    ' drawCircle
+'Dim parR              As Byte    ' drawCircle
+'
+'Dim xfr0              As Byte    ' drawCMD rectangle
+'Dim xfr1              As Byte    ' drawCMD rectangle
+'Dim yfr0              As Byte    ' drawCMD rectangle
+'Dim yfr1              As Byte    ' drawCMD rectangle
+''
+'Dim xr0               As Byte    ' fillRectangle
+'Dim xr1               As Byte    ' fillRectangle
+'Dim yr0               As Byte    ' fillRectangle
+'Dim yr1               As Byte    ' fillRectangle
+''
+'
+'Dim x0Fill            As Byte    ' fillCircle
+'Dim y0Fill            As Byte    ' fillCircle
+'Dim glcd_cursor_xm    As Byte    ' fillCircle
+'Dim glcd_cursor_ym    As Byte    ' fillCircle
+'Dim _P1               As Byte    ' fillCircle
+'Dim _P2               As Byte    ' fillCircle
+'Dim _P3               As Byte    ' fillCircle
+'Dim _P4               As Byte    ' fillCircle
+'Dim errFill           As Dword   ' fillCircle
+''
+'Dim glcdOffset        As Byte    ' refreshMEM offset
+'Dim rLoopA            As Byte    ' refreshMEM offset
+'Dim rLoopB            As Byte    ' refreshMem offset
+'
+'
+'
+''Dim memByte[504] As Byte
+'
+
+''==============================================================================
+ sub procedure selectFont(dim fontNr as ^const byte)
+    'fontNr = @f8x8
+    glcd_FontData = fontNr 'address copy
+
+    glcd_FontSize = fontNr^       ' font_Size_in_Bytes_over_all_included_Size_it_self
+    fontNr = fontnr + 2
+    glcd_FontWidth = fontNr^      ' font_Width_in_Pixel_for_fixed_drawing
+    fontNr = fontnr + 1
+    glcd_FontHeight = fontNr^     ' font_Height_in_Pixel_for_all_Characters
+    fontNr = fontnr + 1
+    glcd_FontBitsPixel = fontNr^  ' font_Bits_per_Pixels // if MSB are set then font is a compressed font
+    fontNr = fontnr + 1
+    glcd_FontFirstChar  = fontNr^ ' font_First_Char
+    fontNr = fontnr + 1
+    glcd_FontLastChar   = fontNr^ ' font_Last_Char
+    '
+end sub
+
+''==============================================================================
+
+sub procedure glcdNewLine()
+
+        glcd_Cursor_x = glcd_Window_x1
+        glcd_Cursor_Y =  glcd_Cursor_Y  + glcd_FontHeight
+        If  glcd_Cursor_Y + glcd_FontHeight > glcd_Window_y2 Then
+             glcd_Cursor_Y = glcd_Window_y1
+        End If
+
+end sub
+'===============================================================================
+
+sub procedure drawHline(dim x0,y,x1,pen as byte)
+    if x0 < x1 then       ' left to right line
+       put_pixel (x0 , y, pen)
+       do
+          inc(x0)
+          put_pixel (x0 , y, pen)                        ' Draw or Erase the pixel at this position
+       loop until x0 = x1
+    end if
+    '
+    if x0 > x1 then        ' right to left line
+       put_pixel (x0 , y, pen)
+       do
+          dec(x0)
+          put_pixel (x0  , y, pen)                        ' Draw or Erase the pixel at this position
+       loop until x0 = x1
+    end if
+    '
+end sub
+
+
+
+''==============================================================================
+sub procedure drawLine(dim x0, y0, x1, y1, pen as byte)
+    Dim stepx             As integer   ' drawLine
+    Dim stepy             As integer   ' drawline
+    Dim dx                As integer   ' drawline
+    Dim dy                As integer   ' drawLine
+    Dim err               As integer   ' drawline, drawCircle
+    '
+    dx =  0
+    dy = 0
+    err = 0
+    stepx = 0
+    stepy = 0
+
+    dy = y1 - y0                      ' Find the initial Y direction
+    dx = x1 - x0                      ' Find the initial X direction
+
+    stepy = 1                                                 ' Default to a positive step for Ypos
+    If dy.15 = 1 Then                                     ' Check if negative
+        dy = -dy                                ' Negate dy
+        stepy = -1                                            ' And indicate a negative step
+    End If
+    stepx = 1                                                 ' Default to a positive step for Xpos
+    If dx.15 = 1 Then                                     ' Check if negative
+        dx = -dx                                ' Negate dx
+        stepx = -1                                            ' And indicate a negative step
+    End If
+    put_pixel (x0, y0, pen)                            ' The first pixel plot is a special case
+    If dx > dy Then
+        err = dy - dx
+        While x0 <> x1
+            If err.15 = 0 Then                          ' Check if negative
+                y0 = y0 + stepy           ' Move on the Y axis directed by stepy
+                err = err - dx
+            End If
+            x0 = x0 + stepx               ' Move on the X axis directed by stepx
+            err = err + dy
+            put_pixel (x0, y0, pen)                    ' Draw or Erase the pixel at this position
+        Wend
+        exit'Return                                                      ' Return prematurely (this saves an else command)
+    End If
+    err = dx - dy
+
+    While y0 <> y1
+        If err.15 = 0 Then                              ' Check if negative
+            x0 = x0 + stepx               ' Move on the X axis directed by stepx
+            err = err - dy
+        End If
+        y0 = y0 + stepy                   ' Move on the Y axis directed by stepy
+        err = err + dx
+        put_pixel (x0, y0, pen)                        ' Draw or Erase the pixel at this position
+    Wend
+
+end sub
+''==============================================================================
+sub procedure glcdDoFillRect (dim x1, y1, x2, y2, pColor as byte)
+    ' works only left to right printing fonts
+    dim yStep as byte
+    dim xStep as byte
+    xStep = x1
+    yStep = y1
+
+'    do
+'       drawLine(x1, y1, x2, yStep, pColor)
+'       inc(yStep)
+'    loop until yStep = y2 + 1
+     do
+       do
+          put_pixel(xStep, yStep, pColor)
+          inc(xStep)
+       loop until xStep = x2 + 1
+       '
+       xStep = x1
+       inc(yStep)
+       '
+     loop until yStep = y2 + 1
+
+end sub
+'''==============================================================================
+
+
+
+
+
+
+
+
+
+end.

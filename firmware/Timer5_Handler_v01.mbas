@@ -1,0 +1,124 @@
+'************************************************************************
+'*
+'*  Timer5_Handler_v01.mbas   --  Timer5 Intrerupt Handler
+'*
+'*************************************************************************
+'*      Author:                Gabi Mihaila
+'*      Copyright 2013, Gabi Mihaila.
+'*************************************************************************
+'*
+'*     Timer5 is used to scan the keypad ...
+'*************************************************************************
+'*     Revision History:
+'*
+'*     04/01/2013(GM): created
+'************************************************************************
+module Timer5_Handler_v01
+
+
+
+include "CEREBOT_KEYPAD_IO_v01"    ' Board I/O pins declarations
+
+'*******************************************************************************
+'* Declarations (globals):
+'*******************************************************************************
+
+const t5_adc_itterations = 5  ' x 10ms Timer5 tick time = 20ms
+
+' symbols declarations
+'symbol ...
+
+
+' structures declarations
+'...
+
+' variables declarations
+'...
+
+
+
+dim txt_debug                    as string[20] external         ' debug text used in conversions for uart
+dim keyScanTick                  as byte                        ' number of ticks to perform keypad scan
+dim column                       as byte                        ' curent energized column line
+
+
+
+dim adc_process_count as byte
+dim process_adc as byte ' flag to signal the processing of adc pot data gathered
+
+
+
+dim adc_average_done as byte external
+dim updateFocus_flag   as byte external
+
+
+
+
+
+'Prototypes
+sub procedure Timer5_Init()
+sub procedure _Timer5Handler() iv IVT_TIMER_5 ilevel 6 ics ICS_AUTO '7 ics ICS_SRS
+sub procedure updateFocus() external
+
+implements
+
+
+
+sub procedure Timer5_Init() ' Initialisation procedure for Timer5
+    'Set up timer 5 ------------------------------------------------------------
+    TMR5 = 0                ' reset timer value to zero
+    PR5 = 25000             ' Load initial time period register for a 10ms tick @40Mhz clock
+    ' Set up timer interrupt
+    T5IP2_bit = 1           ' prio 6
+    T5IP1_bit = 1           '
+    T5IP0_bit = 0           '
+
+    T5IS1_bit = 0           ' sub prio = 0
+    T5IS0_bit = 0           '
+    '
+    T5IF_bit  = 0            '  clear T5IF
+    T5IE_bit  = 1            '  set T5IE
+    'T5CON                   ' ON and  1:16 prescaler
+    TCKPS2_T5CON_bit = 1     ' 011 = 1:8        100 = 1:16
+    TCKPS1_T5CON_bit = 0     ' 101 = 1:32       110 = 1:64     111 = 1:256
+    TCKPS0_T5CON_bit = 0
+    '---------------------------------------------------------------------------
+    ' user variables that need initialisation
+    adc_process_count = 0
+    process_adc = 0
+    '---------------------------------------------------------------------------
+    T5IE_bit = 1            ' Enable Timer5 Interrupt
+    ON__T5CON_bit = 1       ' Enable Timer5
+    nop
+    '
+End sub
+
+
+
+' code time : 1.30us
+sub procedure _Timer5Handler() iv IVT_TIMER_5 ilevel 6 ics ICS_AUTO        ' trigger every 10ms
+        EI()
+        '-----------------------------------------------------------------------
+        ' Now we count to trigger the ADC processing
+        '-----------------------------------------------------------------------
+        inc(adc_process_count)
+        if adc_process_count = t5_adc_itterations then      ' curently @ every 50ms
+           if adc_average_done = 1 then            ' curently @ every 10ms period
+              process_adc = 1  ' signal flag
+              adc_process_count = 0
+              adc_average_done = 0
+           end if
+        end if
+        '-----------------------------------------------------------------------
+        T5IF_bit = 0       ' clear Timer 5
+
+End sub
+
+
+
+
+
+
+
+
+End.

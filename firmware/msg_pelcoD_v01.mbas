@@ -1,0 +1,275 @@
+'************************************************************************
+'*
+'*  msg_pelcoD_v01.mbas   --  PelcoD transmit driver
+'*
+'*************************************************************************
+'*      Author:                Gabi Mihaila
+'*      Copyright 2013, Gabi Mihaila.
+'*************************************************************************
+'*
+'*     Timer3 is used to scan the keypad ...
+'*************************************************************************
+'*     Revision History:
+'*
+'*     04/29/2013(GM): created
+'************************************************************************
+module msg_pelcoD_v01
+
+
+
+include "CEREBOT_KEYPAD_IO_v01"    ' Board I/O pins declarations
+
+'*******************************************************************************
+'* Declarations (globals):
+'*******************************************************************************
+
+'const RxBUF_SIZE = 7   external
+'const TxBUF_SIZE = 10  external
+
+'dim rxBuf  as byte[RxBUF_SIZE] absolute $a0002000 external
+dim txBuf  as byte[10] external 'absolute $a0002020 external
+' symbols declarations
+'symbol ...
+
+
+
+' structures declarations
+
+'structure pelcoD_frame
+'    'dim sync     as byte  ' always make it $FF
+'    dim cameraID as byte  ' set/save/read/eeprom
+'    dim byte1    as byte  ' changing
+'    dim byte2    as byte  ' changing
+'    dim byte3    as byte  ' changing
+'    dim byte4    as byte  ' changing
+'    dim cksum    as byte  ' = camID + byte1+2+3+4
+'end structure
+
+
+
+
+' variables declarations
+'
+
+
+'dim frame          as pelcoD_frame
+'dim frameBuff      as byte[10]
+'dim frameBuffPntr  as byte
+
+
+
+
+dim txt_debug                    as string[20] external         ' debug text used in conversions for uart
+
+
+
+dim camID as byte   ' to be read from eeprom
+
+
+
+
+
+
+
+
+
+
+
+'Prototypes
+
+sub procedure init_messages()
+sub procedure unique_command(dim index as byte)
+sub procedure make_cksum()
+sub procedure clear_payload()
+sub procedure dispatch_noResponse()
+sub procedure sendPan(dim direction as byte, dim speed as byte)
+sub procedure sendPanStop()
+sub procedure sendAllStop()
+
+
+implements
+
+
+sub procedure init_messages()
+    'frame.sync = $FF     ' redundant
+    TxBuf[0] = $FF
+    camID = 1  ' change for real world by reading eeprom
+    '
+    TxBuf[7] = 0
+    TxBuf[8] = 0
+    TxBuf[9] = 0
+
+end sub
+
+sub procedure unique_command(dim index as byte)   ' index is the command to be executed
+    '
+    clear_payload()   '
+    '
+    TxBuf[1] = camID  ' update camId
+    '
+    'filter unique commands only for valid ones
+    select case index
+           case $A0     ' LS/Left key pressed
+                '
+           case $A1     ' LS/Right
+                '
+           case $A2     ' LS/Up
+                '
+           case $A3     ' LS/Down
+                '
+           case $A4     ' LS/On
+           
+           case $A5     ' LS/Off
+           
+           case $A6     ' LS/Pow/+
+           
+           case $A7     ' LS/Pow/-
+           
+           case $B0     ' LS/Zoom/+
+           
+           case $B1     ' LS/Zoom/-
+           
+           case $B2     ' Focus/Fast
+           
+           case $B3     ' Focus/Med
+           
+           case $B4     ' Focus/Slow
+           
+           case $B7     ' *** Clear ***  clear any previously entered keys
+                ' clear key buffer and delete it from display
+                exit
+                '
+           case $C0     ' Aux1/On
+           
+           case $C1     ' Aux1/Off
+           
+           case $C2     ' PT/Fast
+           
+           case $C3     ' PT/Med
+           
+           case $C4     ' PT/Slow
+           
+           case $D0     ' Aux2/On
+           
+           case $D1     ' Aux2/Off
+           
+           case $D2     ' Overview
+           
+           case $D3     ' ULL
+           
+           case $D4             ' lens 6-25x
+                TxBuf[2].2 = 1
+                
+           case $E0     ' On/Off
+           
+           case $E1     ' Colour
+           
+           case $E2     ' UHC
+                
+           case $E3             ' lens 25-100x
+                TxBuf[2].1 = 1
+
+           case else
+                exit
+           
+    end select
+    '
+    make_cksum()                ' premapre check sum byte
+    '
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+
+sub procedure make_cksum()            ' crc/ckcum ... calculations
+    '
+    TxBuf[6] = TxBuf[1] + TxBuf[2] + TxBuf[3] + TxBuf[4] + TxBuf[5]
+    'frame.cksum = frame.cameraID + frame.byte1 + frame.byte2 + frame.byte3 + frame.byte4
+end sub
+
+sub procedure clear_payload()
+    TxBuf[2] = 0
+    TxBuf[3] = 0
+    TxBuf[4] = 0
+    TxBuf[5] = 0
+'    frame.byte1 = 0
+'    frame.byte2 = 0
+'    frame.byte3 = 0
+'    frame.byte4 = 0
+    
+    
+end sub
+
+sub procedure dispatch_noResponse()              ' init DMA transfer
+    ' update payload ...and can manage the buffer stack if later proved it is needed
+
+    'frame.cameraID = camID    redundant
+'    TxBuf[2] = frame.byte1
+'    TxBuf[3] = frame.byte2
+'    TxBuf[4] = frame.byte3
+'    TxBuf[5] = frame.byte4
+'    TxBuf[6] = frame.cksum
+    '
+     'u1txif_bit = 1
+     CHEN_DCH1CON_bit = 1                          ' Enable the DMA1 channel to transmit back what was received
+     CFORCE_DCH1ECON_bit = 1                          ' force DMA1 interrupt trigger
+     '
+end sub
+
+
+
+
+sub procedure sendAllStop()
+    '
+    TxBuf[1] = camID  ' update camId
+    TxBuf[2] = 0
+    TxBuf[3] = 0
+    TxBuf[4] = 0
+    TxBuf[5] = 0
+    TxBuf[6] = 1
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+
+
+
+
+
+sub procedure sendPan (dim direction as byte, dim speed as byte)
+    '
+    clear_payload()   '
+    '
+    TxBuf[1] = camID  ' update camId
+    '
+    if direction = 0 then
+       TxBuf[3].1 = 1
+    end if
+    if direction = 1 then
+       TxBuf[3].2 = 1
+    end if
+    '
+    TxBuf[4] = speed
+    '
+    make_cksum()                ' premapre check sum byte
+    '
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+sub procedure sendPanStop()
+    '
+    TxBuf[1] = camID  ' update camId
+    TxBuf[2] = 0
+    TxBuf[3] = 2
+    TxBuf[4] = 0
+    TxBuf[5] = 0
+    TxBuf[6] = 3
+    '
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+
+
+End.

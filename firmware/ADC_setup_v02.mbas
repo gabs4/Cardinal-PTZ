@@ -1,0 +1,378 @@
+'************************************************************************
+'*
+'*  ADC_setup_v01.mbas   --  ADC setup Handler
+'*
+'*************************************************************************
+'*      Author:                Gabi Mihaila
+'*      Copyright 2013, Gabi Mihaila.
+'*************************************************************************
+'*
+'*     Timer3 is used to scan the keypad ...
+'*************************************************************************
+'*     Revision History:
+'*
+'*     04/29/2013(GM): created
+'************************************************************************
+module ADC_setup_v02
+
+
+
+include "CEREBOT_KEYPAD_IO_v01"    ' Board I/O pins declarations
+
+'*******************************************************************************
+'* Declarations (globals):
+'*******************************************************************************
+
+const  norm_val = 25         ' value for the +- distance from mid pot
+
+
+
+' symbols declarations
+'symbol ...
+
+
+' structures declarations
+'...
+
+' variables declarations
+'...
+
+
+
+dim txt_debug                    as string[20] external         ' debug text used in conversions for uart
+
+dim ADC1_int_flag as byte
+
+
+' dim potPan  as integer absolute 0xBF809070 volatile sfr  ' point at ADC1BUF0
+' dim potTilt as integer absolute 0xBF809080 volatile sfr  ' point at ADC1BUF1
+' dim potZoom as integer absolute 0xBF809090 volatile sfr
+' dim potCenter as integer absolute 0xBF8090A0 volatile sfr
+'
+ 
+dim oldPan as integer
+dim oldTilt as integer
+dim oldZoom as integer
+dim oldCenter as integer
+
+
+' or can be declared like:
+dim potPan as integer
+dim potTilt as integer
+dim potZoom as integer
+dim potCenter as integer
+dim potPan_a as longword
+dim potTilt_a as longword
+dim potZoom_a as longword
+dim potCenter_a as longword
+
+dim average_samples as byte
+dim samplesSum as longword
+
+dim adc_average_done as byte
+
+'Prototypes
+sub procedure my_ADC_Init()
+sub procedure ADC1_SCAN() iv IVT_ADC ilevel 4 ics ICS_AUTO
+sub procedure normalize_midpot()
+
+
+implements
+
+
+
+sub procedure my_ADC_Init() ' Initialisation procedure for ADC @ 80Mhz XTAL
+    ' ADC MODULE SETUP
+    ADC1_int_flag = 0
+    average_samples = 0
+    adc_average_done = 0 ' signal that the averaging process is complete
+    '
+    potPan_a = 0         ' clear pot values holders
+    potTilt_a = 0
+    potZoom_a = 0
+    potCenter_a = 0
+    '
+    potPan = 0         ' clear pot values holders
+    potTilt = 0
+    potZoom = 0
+    potCenter = 0
+    '
+    '===========================================================================
+    ' (1) Config the Analog Port Pins in AD1PCFG<15:0> (see 17.4.1)
+    '---------------------------------------------------------------------------
+    ON__AD1CON1_bit = 0     ' A/D converter module is not operating
+
+    AD1PCFG = 0xFCCF         ' <<<<  Configure AN pins  AN used: 4,5,8,9
+    '
+    adcPan_dir = 1           ' declare analog pins as inputs
+    adcTilt_dir = 1          '
+    adcZoom_dir = 1          '
+    adcCenter_dir = 1        '
+    '
+    'ADC1_Init()              ' Initialize ADC module
+    '---------------------------------------------------------------------------
+    ' (2) Select the Analog inputs to the ADC Multiplexers in AD1CHS<32:0> (see 17.4.2)
+    '---------------------------------------------------------------------------
+    ' Negative Input Select bit for MUX B
+    CH0NB_bit = 0
+    ' Positive Input Select bit for MUX B
+    CH0SB3_bit = 0
+    CH0SB2_bit = 0
+    CH0SB1_bit = 0
+    CH0SB0_bit = 0
+    ' Negative Input Select bit for MUX A  Multiplexer setting
+    CH0NA_bit = 0   ' Channel 0 Negative Input is Vr-
+    ' Positive Input select bits for the Mux A ... !!! these bits may be overridden while in Scan Mode
+    CH0SA3_bit = 0  ' so we set is as default or,
+    CH0SA2_bit = 1  ' a channel we are using (say AN.4)
+    CH0SA1_bit = 0
+    CH0SA0_bit = 0
+    '---------------------------------------------------------------------------
+    ' (3) Select the Format of the ADC result using FORM<2:0> (AD1CON<10:8>) (see 17.4.3)
+    '---------------------------------------------------------------------------
+    FORM2_bit = 1  ' 000 .  DOUT as Integer 16 bit  (i.e. 0000 0000 0000 0000 0000 00dd dddd dddd )
+    FORM1_bit = 0  '   ' 100 . DOUT as Integer 32 bit  (i.e. 0000 0000 0000 0000 0000 00dd dddd dddd )
+    FORM0_bit = 0
+    '---------------------------------------------------------------------------
+    ' (4) Select the Sample clock source using SSRC<2:0> (AD1CON1<7:5>) (see 17.4.4)
+    '---------------------------------------------------------------------------
+    SSRC2_bit = 0    ' 010 . Timer 3 period match ends sampling and starts conversion
+    SSRC1_bit = 1    ' or
+    SSRC0_bit = 0    ' 111 . Internal counter ends sampling and starts conversion. (auto convert)
+    '
+    ASAM_bit  = 1    ' enable automatic sampling
+    '
+    '---------------------------------------------------------------------------
+    ' (5) Select the voltage reference source using VCFG<2:0> (AD1CON2<15:13>) (see 17.4.7)
+    '---------------------------------------------------------------------------
+     VCFG2_bit = 0   '\
+     VCFG1_bit = 0   '-  AVDD & AVSS
+     VCFG0_bit = 0   '/
+    '---------------------------------------------------------------------------
+    ' (6) Select the Scan Mode using CSCNA (AD1CON2<10>) (see 17.4.8)
+    '---------------------------------------------------------------------------
+    CSCNA_bit = 0    ' Scan Inputs
+    ' Select the  AN inputs that will be scanned
+    CSSL15_bit = 0
+    CSSL14_bit = 0
+    CSSL13_bit = 0
+    CSSL12_bit = 0
+    CSSL11_bit = 0
+    CSSL10_bit = 0
+    CSSL9_bit  = 0   ' Enable AN9 for channel scan
+    CSSL8_bit  = 0   ' Enable AN8 for channel scan
+    CSSL7_bit  = 0
+    CSSL6_bit  = 0
+    CSSL5_bit  = 0   ' Enable AN5 for channel scan
+    CSSL4_bit  = 0   ' Enable AN4 for channel scan
+    CSSL3_bit  = 0
+    CSSL2_bit  = 0
+    CSSL1_bit  = 0
+    CSSL0_bit  = 0
+    '---------------------------------------------------------------------------
+    ' (7) Set the number of conversions per interrupt SMP<3:0> (AD1CON2<5:2>), if interrupts are to be used (see 17.4.9)
+    '---------------------------------------------------------------------------
+    ' Sample and Convert sequences per interrupt selection bits
+    SMPI3_bit = 1    ' 0000 . Interrupts at conversion of each sample/convert sequence
+    SMPI2_bit = 1    '
+    SMPI1_bit = 1    '
+    SMPI0_bit = 1    '
+    '---------------------------------------------------------------------------
+    ' (8) Set Buffer Fill mode using BUFM (AD1CON2<1>) see 17.4.10)
+    '---------------------------------------------------------------------------
+    BUFM_bit = 0    ' buffer configured as one 16-word buffer (single buffer mode)
+    '---------------------------------------------------------------------------
+    ' (9) Select MUX to be connected to the ADC in ALTS  AD1CON2<0> (see 17.4.11)
+    '---------------------------------------------------------------------------
+    ' Alternate Input Sample mode select bit
+    ALTS_bit = 0    ' disable alternate mode (always use MUX A input multiplexer settings)
+    '---------------------------------------------------------------------------
+    ' (10) Select ADC clock source using ADRC (AD1CON3<15>) (see 17.4.12)
+    '---------------------------------------------------------------------------
+    ADRC_bit = 0    ' derive ADC conversion clock from Peripheral Bus Clock (PBCLK)
+    '---------------------------------------------------------------------------
+    ' (11) Select the sample time using SAMC<4:0> (AD1CON3<12:8>), if auto convert is to be used (see 17-2)
+    '---------------------------------------------------------------------------
+    SAMC4_bit = 0
+    SAMC3_bit = 0
+    SAMC2_bit = 0
+    SAMC1_bit = 0
+    SAMC0_bit = 0
+    ' Don't need to set SAMC since ADC is not in auto-convert (continuous) mode.
+    '---------------------------------------------------------------------------
+    ' (12) Select the ADC clock prescaler using ADCS<7:0> (AD1CON3<7:0>) (see 17.4.12)
+    '---------------------------------------------------------------------------
+    ADCS7_bit = 0    ' ADCS = 15 => @80Mhz XTAL we select TAD to be 400ns (i.e. clocked at 2.5 Mhz )
+    ADCS6_bit = 0
+    ADCS5_bit = 0
+    ADCS4_bit = 0
+    ADCS3_bit = 1
+    ADCS2_bit = 1
+    ADCS1_bit = 1
+    ADCS0_bit = 1
+    '---------------------------------------------------------------------------
+    ' (12 bis) Extra steps
+    '---------------------------------------------------------------------------
+    SIDL_AD1CON1_bit = 1    '  Discontinue module operation when device enters IDLE mode
+    CLRASAM_bit      = 0    '  don't clear ASAM; overwrite buffer contents
+    SAMP_bit         = 0    '  don't start sampling immediately. The ADC sample/hold amplifier is holding
+    OFFCAL_bit       = 0    '  disable offset calibration mode.
+    '---------------------------------------------------------------------------
+    ' ADC Interrupts related
+    '---------------------------------------------------------------------------
+    ' (a) clear AD1IF bit ( IFS1<1>) (see 17.7)
+    AD1IF_bit = 0
+    ' (b) select ADC priority AD1IP<2:0> and AD1IS<1:0>
+    AD1IP2_bit = 1
+    AD1IP1_bit = 0
+    AD1IP0_bit = 0
+    '
+    AD1IS1_bit = 0
+    AD1IS0_bit = 0
+    ' (c) enable/disable ADC interrupt
+    AD1IE_bit = 1   ' enable/ disable ADC interrupt
+    '---------------------------------------------------------------------------
+    ' (13) Turn the ADC module On (last step to be performed from all above included)
+    '---------------------------------------------------------------------------
+    ON__AD1CON1_bit = 1     ' A/D converter module is operating
+    '---------------------------------------------------------------------------
+    '===========================================================================
+    '
+
+
+
+End sub
+
+
+
+' 0.16us per AN channel =>> 3 x 0.16us = 0.48us refresh for each pot
+sub procedure ADC1_SCAN() iv IVT_ADC ilevel 4 ics ICS_AUTO
+    EI()
+    AD1IF_bit = 0
+    ' compute mean of last 16 samples '
+    samplesSum = ADC1BUF0 + ADC1BUF1 + ADC1BUF2 + ADC1BUF3 + ADC1BUF4 +
+                 ADC1BUF5 + ADC1BUF6 + ADC1BUF7 + ADC1BUF8 + ADC1BUF9 +
+                 ADC1BUFA + ADC1BUFB + ADC1BUFC + ADC1BUFD + ADC1BUFE + ADC1BUFF
+    ' get each channel at a time
+    select case average_samples
+           case 0
+                potPan = samplesSum >> 4
+                '
+                CH0SA3_bit = 0         ' set next channel i.e. AN5
+                CH0SA2_bit = 1
+                CH0SA1_bit = 0
+                CH0SA0_bit = 1
+           case 1
+                potTilt = samplesSum >> 4
+                '
+                CH0SA3_bit = 1        ' set next channel i.e. AN8
+                CH0SA2_bit = 0
+                CH0SA1_bit = 0
+                CH0SA0_bit = 0
+           case 2
+                potZoom = samplesSum >> 4
+                '
+                CH0SA3_bit = 0        ' set next channel i.e. AN9
+                CH0SA2_bit = 1
+                CH0SA1_bit = 0
+                CH0SA0_bit = 0
+    end select
+    inc(average_samples)
+    if average_samples = 3 then
+       average_samples = 0
+    end if
+    '
+    adc_average_done = 1
+    '
+    'process_adc = 1  ' signal flag // added 2015
+    '
+
+end sub
+
+
+' 0.90us
+sub procedure normalize_midpot()
+    if ((potPan > 512) and (potPan < 512 + norm_val)) or  ((potPan < 512) and (potPan > 512 - norm_val)) then
+       oldPan = 512  ' keep old value
+    else
+       #ifdef average_midpot then
+          oldPan = (oldPan + potPan) >> 1
+       #else
+          oldPan = potPan  ' update with new reading
+       #endif
+    end if
+    '
+    if ((potTilt > 512) and (potTilt < 512 + norm_val)) or  ((potTilt < 512) and (potTilt > 512 - norm_val)) then
+       oldTilt = 512
+    else
+       #ifdef average_midpot then
+          oldTilt = (oldTilt + potTilt) >> 1
+       #else
+          oldTilt = potTilt
+       #endif
+    end if
+    '
+    if ((potZoom > 512) and (potZoom < 512 + norm_val + 5)) or  ((potZoom < 512) and (potZoom > 512 - norm_val - 5)) then
+       oldZoom = 512
+    else
+       #ifdef average_midpot then
+          oldZoom = (oldZoom + potZoom) >> 1
+       #else
+          oldZoom = potZoom
+       #endif
+    end if
+    '
+'    if ((potCenter > 512) and (potCenter < 512 + norm_val)) or  ((potCenter < 512) and (potCenter > 512 - norm_val)) then
+'       oldCenter = 512
+'    else
+'       oldCenter = potCenter
+'    end if
+
+
+
+
+end sub
+
+
+
+
+'-----------------------------------------------------------------------
+        'averaging/normalizing ADC
+        ' eventual se poate incerca mutarea astauia in adc1 interrupt,
+        ' sau sa fie trigerrata de un flag de acolo...
+        ' se mai poate adauga un average de samples in ADC1 int !
+        '
+'        if ((potPan >= oldPan) and (potPan < oldPan + norm_val)) or  ((potPan <= oldPan) and (potPan > oldPan - norm_val)) then
+'           potPan = oldPan  ' keep old value
+'        else
+'           oldPan = potPan  ' update with new reading
+'        end if
+'        '
+'        if ((potTilt >= oldTilt) and (potTilt < oldTilt + norm_val)) or  ((potTilt <= oldTilt) and (potTilt > oldTilt - norm_val)) then
+'           potTilt = oldTilt
+'        else
+'           oldTilt = potTilt
+'        end if
+'        '
+'        if ((potZoom >= oldZoom) and (potZoom < oldZoom + norm_val)) or  ((potZoom <= oldZoom) and (potZoom > oldZoom - norm_val)) then
+'           potZoom = oldZoom
+'        else
+'           oldZoom = potZoom
+'        end if
+'        '
+'        if ((potCenter >= oldCenter) and (potCenter < oldCenter + norm_val)) or  ((potCenter <= oldCenter) and (potCenter > oldCenter - norm_val)) then
+'           potCenter = oldCenter
+'        else
+'           oldCenter = potCenter
+'        end if
+        '-----------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+End.

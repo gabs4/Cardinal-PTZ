@@ -1,0 +1,337 @@
+'************************************************************************
+'*
+'*  UART1_PARSER_v09.mbas   --  Cerebot UART1 Interface
+'*
+'*************************************************************************
+'*      Author:                Gabi Mihaila
+'*      Copyright 2011, Gabi Mihaila.
+'*************************************************************************
+'*
+'*     This is the UART Interrupt Driver needed to parse the commands
+'*     received via RS485 to RS232 converter.
+'*     It does checks agains :
+'*     - valid range of allowed numbers for each applicable variable
+'*     - valid CRC for the received frame
+'*
+'*************************************************************************
+'*     Revision History:
+'*
+'*     11/07/2012(GM): created
+'************************************************************************
+module UART2_PARSER_v17_PelcoD_Axis
+
+
+'#define USE_RESPONSE
+
+#define logarithmic
+
+include "CEREBOT_KEYPAD_IO_v01"        ' Board I/O pins declarations
+
+'symbols
+'symbol ThisCamID                         = 43 '0x01                                  ' This is the camera number assigned to this device in PELCO-D protocol
+'
+Symbol StxByte     = $FF                                      ' The Pelco-D STX value
+'
+Symbol WaitForSTX   = 0                                        ' Stage 0
+Symbol WaitForAddr  = 1                                        ' Stage 1
+Symbol WaitForByte1 = 2                                        ' Stage 2
+Symbol WaitForByte2 = 3                                        ' Stage 3
+Symbol WaitForByte3 = 4
+Symbol WaitForByte4 = 5
+Symbol WaitForCksum = 6
+Symbol PARSED = 1
+Symbol NOT_PARSED = 0
+
+
+
+
+
+'
+
+'constants
+
+
+
+                                      
+                                      
+                                      
+                                      
+
+'structures
+structure Frame                         ' define a structure first
+    dim CamID                           as byte
+    dim Reserved                        as byte                                  ' number of messages in the frame
+    dim Cmd                             as byte
+    dim Param1                          as byte
+    dim Param2                          as byte
+    dim CRC                             as byte
+end structure
+
+dim RxFrame                             as Frame                                 ' this is our specific RxFrame structure
+
+dim UART2_ON                            as sbit at U2ModeSET.15
+dim UART2_OFF                           as sbit at U2ModeCLR.15
+
+Dim BufferDataReady                     As Bit                                  ' Flag that indicates that data is ready in the buffer                                                         ' When = 1 and disable interrupts before coping the data quickly to another buffer
+dim PelcoP_DataReady                    As Bit                                  ' Flag that indicates that data is ready in the PelcoP read buffer
+
+Dim CharReceived                        as bit                                  ' Flag to indicate UART received a char in buffer
+Dim RxAllowed                           as bit                                  ' Flag for Rx Char buffering Permission
+dim DataValid                           as bit                                  ' Flad to show if the Rx Frame is valid or not
+
+dim myRxChar                            as char
+
+Dim UsartBufferPntr                     As Byte                                 ' Buffer Pointre
+Dim UsartIntTemp2                       As Byte                                 ' Interrupt Usart Temp Variable 1
+Dim UsartStage                          As Byte                                 ' Var used to control what stage its in
+
+dim UART_ACTIVITY                       as bit
+
+
+'dim OSD_ON_CMD as byte
+'dim OSD_CROSSHAIR_ON_CMD as byte
+'
+'dim set_zero_pos as byte
+'
+'dim lens_to_move as byte external
+dim CRC                                 as byte
+dim CRC_Temp                            as byte
+dim txt_debug                           as string[20] external
+
+
+'
+Dim FrameSTage As Byte
+
+Dim Pcksum  As Byte
+'
+Dim FRAME_IN_BUFFER As Byte
+Dim PelcoByte1 As Byte
+Dim PelcoByte2 As Byte
+Dim PelcoByte3 As Byte
+Dim PelcoByte4 As Byte
+
+
+dim camID_TENS as byte
+dim heading_TENS as byte
+dim New_camID as byte       ' this will hold new camID to be used during the live session
+                            ' it is not saved in EEPROM in this version
+dim SAVE_CAM as byte
+dim SAVED_camID as byte
+
+' following for PlecoD Response
+'#ifdef USE_RESPONSE then
+       dim Response_Cksum as byte
+       dim Previous_TxCksum as byte
+       dim LV2_ResponseAlarm as byte
+'#endif
+
+
+dim wrData as byte[64]  external
+dim rdData as byte[64]  external
+
+
+dim ValidFrame as byte
+
+dim PanAbsolute as word      external
+dim TiltAbsolute as word     external
+dim ZoomAbsolute as word     external
+dim FocusAbsolute as word    external
+dim PanResponse_Flag as byte
+dim TiltResponse_Flag as byte
+dim ZoomResponse_Flag as byte
+dim FocusResponse_Flag as byte
+
+
+
+'PROTOTYPES
+
+
+sub procedure UART2_Enable()
+sub procedure UART2_Disable()
+sub procedure UART2_SERVICE() iv IVT_UART_2 ilevel 4 ics ICS_AUTO 'ICS_SRS
+sub procedure CLR_Pelco_Frame()
+'sub procedure Pelco_D_Parser()
+
+'@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+implements
+'@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+
+sub procedure CLR_Pelco_Frame()
+    PelcoByte1 = 0
+    PelcoByte2 = 0
+    PelcoByte3 = 0
+    PelcoByte4 = 0
+end sub
+
+
+
+sub procedure UART2_Enable()
+    'UART1_ON = 1
+    U2RXIE_bit = 1
+    'URXEN_bit = 1
+    'ON__U1MODE_bit = 1
+    'nop
+end sub
+
+sub procedure UART2_Disable()
+    'UART1_OFF = 1
+    U2RXIE_bit = 0
+    'ON__U1MODE_bit = 0  'disable UART
+    'nop
+    'URXEN_bit = 0  ' disable RX
+
+end sub
+
+
+sub procedure UART2_SERVICE() iv IVT_UART_2 ilevel 4 ics ICS_AUTO '7 ics ICS_SRS
+'*******************************************************************************
+    EI() ' re-enable all other interrupts as we service this one
+'*******************************************************************************
+    If U2RXIF_bit = 1 then                                                      ' if we have an UART1 RX interrupt active
+       '
+       U2RXIF_bit = 0                                                           ' clear the Interrupt flag for it
+       '
+       MyRxChar = U2RXREG                                                       ' Make a copy of the data in the usart reg
+       '
+       If OERR_U2STA_bit = 1  then                                                    ' Check for usart overrun
+          OERR_U2STA_bit = 0
+          UsartStage = 0
+          goto ExitUartService
+       End if
+       '
+       'UART_ACTIVITY = 1
+       '
+       ' Starting here we look for the known startup char ...
+       '-------------------------------------------------------------------
+       Select Case FrameSTage
+            '---------------------------------------------------------------
+            Case WaitForSTX   ' stage 0
+                 If myRxChar = StxByte Then
+                    FrameSTage = 1                       ' next stage = (1) Wait for Address
+                    Pcksum = 0                           ' clear the ckecksum test byte
+                    goto ExitUartService
+                 End If
+                 '========================
+            Case WaitForAddr   ' stage 1
+                 ' asta este Filter pentru camera ID asta
+                 ' ar trebui mutat mai jos
+                 ' sa putem reseta daca e cazul
+                 ' atunci cand se pierede seq de Cam ID etc . . .
+                 If myRxChar = SAVED_camID Then            ' if the Pelco-P frame is addressed to this camera ID
+                    Pcksum = myRxChar                         ' or for faster processing when ID=$00
+                    FrameSTage = 2                       ' next stage = (2) Wait for Command 1
+                    goto ExitUartService
+                 Else
+                    FrameSTage = 0                       ' or back to stage (0)
+                 End If
+                 '========================
+            Case WaitForByte1   ' stage 2
+                 PelcoByte1 = myRxChar                   ' Load the data into the buffer
+                 Pcksum = Pcksum + PelcoByte1            ' add the rx byte to frame checksum
+                 FrameSTage = 3                          ' next stage = (3) Wait for Command 2
+                 goto ExitUartService
+                 '========================
+            Case WaitForByte2   ' stage 3
+                 PelcoByte2 = myRxChar
+                 Pcksum = Pcksum + PelcoByte2            ' add the rx byte to frame checksum
+                 FrameSTage = 4                          ' next stage = (4) Wait for Data 1
+                 goto ExitUartService
+                 '========================
+            Case WaitForByte3  ' stage 4
+                 PelcoByte3 = myRxChar
+                 Pcksum = Pcksum + PelcoByte3            ' add the rx byte to frame checksum
+                 FrameSTage = 5                          ' next stage = (5) Wait for Data 2
+                 goto ExitUartService
+                 '========================
+            Case WaitForByte4  ' stage 5
+                 PelcoByte4 = myRxChar
+                 Pcksum = Pcksum + PelcoByte4            ' add the rx byte to frame checksum
+                 FrameSTage = 6                          ' next stage = (6) Wait for Checksum
+                 goto ExitUartService
+                 '========================
+            Case WaitForCksum  ' stage 6
+                 If myRxChar = Pcksum Then               ' if the checksum verifies then ..
+                    'UART_ACTIVITY = 1
+                    FrameSTage = 0                       ' be ready for a new frame
+                 Else
+                    FrameSTage = 0                       ' or back to stage (0)
+                 End If
+                 '========================
+            Case Else
+                 FrameSTage = 0
+                 '========================
+       End Select
+       ' daca ajunge aici inca e in stadiu de prindere trama asa ca salt la sfarsit
+       'goto END_Pelco_Parser
+       '
+    End if '    for the ...  U1RXIF_bit = 1
+    '
+
+
+'end sub
+
+
+
+
+'sub procedure Pelco_D_Parser()
+'
+'PELCO_D_PARSER:
+
+   ' UART_ACTIVITY = 1
+'-------------------------------------------------------------------------------
+' READ AND PARSE THE Incoming PelcoByte1, PelcoByte2, PelcoByte3 and PelcoByte4
+' ... also, from here we start re-composing the message to be re-transmitted
+' over internal RS232(485) connection
+'-------------------------------------------------------------------------------
+    ' Watchdog = On                  ' clear the WDT
+'-------------------------------------------------------------------------------
+   if PelcoByte1 = 0 then
+      '-------------------------------------------------------------------------
+      ' Check for Extended response 0x59   : Pan Query Response
+      '-------------------------------------------------------------------------
+      if PelcoByte2 = $59 then
+         PanAbsolute = PelcoByte3 << 8 + PelcoByte4
+         PanResponse_Flag = 1
+      end if
+      '
+      '-------------------------------------------------------------------------
+      ' Check for Extended response 0x5B   : Tilt Query Response
+      '-------------------------------------------------------------------------
+      if PelcoByte2 = $5B then
+         TiltAbsolute = PelcoByte3 << 8 + PelcoByte4
+         TiltResponse_Flag = 1
+      end if
+      '
+      '-------------------------------------------------------------------------
+      ' Check for Extended response 0x5D   : Zoom Query Response
+      '-------------------------------------------------------------------------
+      if PelcoByte2 = $5D then
+         ZoomAbsolute = PelcoByte3 << 8 + PelcoByte4
+         ZoomResponse_Flag = 1
+      end if
+      '
+      '-------------------------------------------------------------------------
+      ' Check for Extended response 0x63   : Pelco Query Response
+      '-------------------------------------------------------------------------
+      if PelcoByte2 = $63 then
+         FocusAbsolute = PelcoByte3 << 8 + PelcoByte4
+         FocusResponse_Flag = 1
+      end if
+      '
+      '-------------------------------------------------------------------------
+   end if
+
+
+
+ExitUartService:
+ 'Check For Tx Int Flag
+    if U2TXIF_bit = 1 then
+       U2TXIF_bit = 0
+    end if
+
+
+
+
+end sub
+
+End.

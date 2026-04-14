@@ -1,0 +1,57 @@
+module pwm_driver
+
+
+
+
+
+
+'-------------- User code declarations ---------------'
+
+
+dim pwm_period3 as Word
+dim Dimmer as Byte
+dim Text as char[9]
+
+
+'----------- End of User code declarations -----------'
+Sub Procedure InitDimmer
+
+
+implements
+
+'--------------------- User code ---------------------'
+                                                         '  From Main, Init Dimmer wird vor'm Hauptprogramm gemacht
+Sub Procedure InitDimmer()
+    Dimmer = 1
+    pwm_period3 = PWM_Init_Advanced(5000, 80000, 3, 0, 2)' PWM_Frequenz, Quarz, Channel, Timerprescaler, Timer
+    PWM_Start(3)                                         ' Channel 3, ist Kanal 3 ist die Beleuchtung
+    PWM_Set_Duty(pwm_period3 div Dimmer, 3)
+End Sub
+
+'----------------- End of User code ------------------'
+
+' Event Handlers
+
+sub procedure Plus_LED_LichtPress()
+    Dimmer = (Dimmer -1)
+    If Dimmer <1 then Dimmer = 1 End if
+    PWM_Set_Duty(pwm_period3 div Dimmer, 3)
+    Delay_ms(200)
+end sub
+
+sub procedure Minus_LED_LichtPress()
+   Dimmer = (Dimmer +1)
+   If Dimmer  >99 then Dimmer = 99 End if
+   PWM_Set_Duty(pwm_period3 div Dimmer, 3)
+   Delay_ms(200)
+end sub
+
+
+
+
+
+
+
+implements
+
+end.

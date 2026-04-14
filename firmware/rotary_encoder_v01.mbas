@@ -1,0 +1,362 @@
+'************************************************************************
+'*
+'*  rotary_encoder_v01.mbas   --  Rotary Encoder & Keypad Drivers
+'*
+'*************************************************************************
+'*      Author:                Gabi Mihaila
+'*      Copyright 2013, Gabi Mihaila.
+'*************************************************************************
+'*
+'*     This header file contains symbol declarations describing ports and
+'*     pins for the keypad 5x8 buttons and the rotary encoder.
+'*     It is based on Change Notice Interrupts ...
+'*     Makes use of Timer5 to scan the keypad ...
+'*************************************************************************
+'*     Revision History:
+'*
+'*     04/01/2013(GM): created
+'************************************************************************
+
+
+module rotary_encoder_v01
+
+'include <include other modules>
+include "CEREBOT_KEYPAD_IO_v01"        ' Board I/O pins declarations
+
+'********************************************************
+' Interface:   globals
+'********************************************************
+
+' symbols declarations
+'
+
+' constants declarations
+'const ...
+const LoToHigh            = 0
+const HighToLow           = 1
+
+' structures declarations
+'structure ...
+
+' variables declarations
+'dim Name[, Name2...] as [^]type [absolute 0x123] [external] [volatile] [register] [sfr]
+dim portb_dump           as word
+dim encBut_On            as integer   ' rotary encoder button state
+dim encBut_transition    as integer
+'
+dim EncodeTemp           as byte
+dim OldEncoder           as byte
+'dim EncoderCout          as byte
+Dim EncoderCount         As  word 'Byte
+Dim EncoderDirection     As Byte      ' ?
+
+
+dim intOnChage_Flag      as byte
+
+
+dim column                       as byte external                       ' curent energized column line
+dim key                          as byte                                ' holds the keycode for each key , updated on new key press
+
+
+
+
+
+' procedures prototypes
+'sub procedure sub_procedure_name([dim byref] [const] ParamName as [^]type, [dim byref] [const] ParamName2, ParamName3 as [^]type)
+sub procedure keypad_init()
+sub procedure enckey_init()
+sub procedure ON_CHANGE() iv IVT_CHANGE_NOTICE ilevel 7 ics ICS_AUTO
+
+
+' functions prototypes
+'sub function sub_function_name([dim byref] [const] ParamName as [^]type, [dim byref] [const] ParamName2, ParamName3 as [^]type) as [^]type
+
+
+
+
+
+'********************************************************
+'* Implementation:
+'********************************************************
+
+implements
+
+sub procedure keypad_init()
+    ' set port directions
+    KeyRow1_DIR = 1
+    KeyRow2_DIR = 1
+    KeyRow3_DIR = 1
+    KeyRow4_DIR = 1
+    KeyRow5_DIR = 1
+    KeyCol1_dir = 1
+    KeyCol2_dir = 1
+    KeyCol3_dir = 1
+    KeyCol4_dir = 1
+    KeyCol5_dir = 1
+    KeyCol6_dir = 1
+    KeyCol7_dir = 1
+    KeyCol8_dir = 1
+
+end sub
+
+
+sub procedure enckey_init()
+    'DI()
+    ' set initial input (buttons) states
+    encBut_On = 0
+    EncoderCount = 0'512
+    EncoderDirection = 0
+    encBut_transition = LoToHigh
+    ' set pins as inputs
+    keypad_init()             ' set keypad pins Tris
+    '
+    encA_dir = 1              '
+    encB_dir = 1
+    encBut_dir = 1
+    '
+    ' Setup the change notice options
+    ON__CNCON_bit = 1         ' CN is enabled
+    SIDL_CNCON_bit = 0        ' CPU Idle does not affect CN operation
+    CNEN2_bit = 1             ' Enable RB.0 change notice for encoder pin A
+    CNEN3_bit = 1             ' Enable RB.1 change notice for encoder pin B
+    CNEN4_bit = 1             ' Enable RB.2 change notice for encoder pin Button
+    '
+    'add 11,10,9,8,14 for keypad
+    CNEN11_bit = 1             ' Enable RG.9 change notice
+    CNEN10_bit = 1             ' Enable RG.8 change notice
+    CNEN9_bit  = 1             ' Enable RG.7 change notice
+    CNEN8_bit  = 1             ' Enable RG.6 change notice
+    CNEN14_bit = 1             ' Enable RD.5 change notice
+    '
+    key = $FF                  ' this code is not mapped on keypad ....
+    '
+    ' Read port B,C to clear mismatch condition
+    portb_dump = PORTB
+    portb_dump = PORTD
+    portb_dump = PORTG
+    ' read encoder pins
+    EncodeTemp = 0
+    EncodeTemp.1 = EncA
+    EncodeTemp.0 = EncB
+    OldEncoder = EncodeTemp
+    
+    '
+    ' Clear CN interrupt flag, set CN interrupt priority, enable CN interrupt
+    CNIF_bit = 0              ' clear change notice interrupt flag
+    CNIP2_bit = 1             ' set CN interrupt priority (7 here)
+    CNIP1_bit = 1             '
+    CNIP0_bit = 1             '
+    CNIS1_bit = 0             ' set CN interrupt sub-priority (0 here)
+    CNIS0_bit = 0             '
+    '
+    CNIE_bit = 1              ' enable CN interrupts
+    '
+    'EI()
+end sub
+
+
+' 0.94us
+sub procedure ON_CHANGE() iv IVT_CHANGE_NOTICE ilevel 7 ics ICS_AUTO
+    EI()                      ' help multitasking
+    ' user code
+    '
+    ' Service Keypad
+    '===========================================================================
+    '  KEYPAD Column sensing
+    '===========================================================================
+    if KeyRow1 = 1 then          ' if there is a high on KeyRow1
+       select case Column
+              case 1
+                   key = $A0     ' LS/Left key pressed ... 0xA0 is the arbitrary code I choose for it...
+              case 2
+                   key = $A1     ' LS/Right
+              case 3
+                   key = $A2     ' LS/Up
+              case 4
+                   key = $A3     ' LS/Down
+              case 5
+                   key = $A4     ' LS/On
+              case 6
+                   key = $A5     ' LS/Off
+              case 7
+                   key = $A6     ' LS/Pow/+
+              case 8
+                   key = $A7     ' LS/Pow/-
+       end select
+       Goto IntOnChange_Exit     ' quickly out of here
+    end if
+    '---------------------------------------------------------------------------
+    if KeyRow2 = 1 then          ' if there is a high on KeyRow2
+       select case Column
+              case 1
+                   key = $B0     ' LS/Zoom/+
+              case 2
+                   key = $B1     ' LS/Zoom/-
+              case 3
+                   key = $B2     ' Focus/Fast
+              case 4
+                   key = $B3     ' Focus/Med
+              case 5
+                   key = $B4     ' Focus/Slow
+              case 6
+                   key = $B5     ' Input    ###
+              case 7
+                   key = $B6     ' Recall   ###
+              case 8
+                   key = $B7     ' Clear
+       end select
+       Goto IntOnChange_Exit     ' quickly out of here
+    end if
+    '---------------------------------------------------------------------------
+    if KeyRow3 = 1 then          ' if there is a high on KeyRow3
+       select case Column
+              case 1
+                   key = $C0     ' Aux1/On
+              case 2
+                   key = $C1     ' Aux1/Off
+              case 3
+                   key = $01     ' 1
+              case 4
+                   key = $04     ' 4
+              case 5
+                   key = $07     ' 7
+              case 6
+                   key = $C2     ' PT/Fast
+              case 7
+                   key = $C3     ' PT/Med
+              case 8
+                   key = $C4     ' PT/Slow
+       end select
+       Goto IntOnChange_Exit     ' quickly out of here
+    end if
+    '---------------------------------------------------------------------------
+    if KeyRow4 = 1 then          ' if there is a high on KeyRow4
+       select case Column
+              case 1
+                   key = $D0     ' Aux2/On
+              case 2
+                   key = $D1     ' Aux2/Off
+              case 3
+                   key = $02     ' 2
+              case 4
+                   key = $05     ' 5
+              case 5
+                   key = $08     ' 8
+              case 6
+                   key = $D2     ' Overview
+              case 7
+                   key = $D3     ' ULL
+              case 8
+                   key = $D4     ' 6-25x
+       end select
+       Goto IntOnChange_Exit     ' quickly out of here
+    end if
+    '---------------------------------------------------------------------------
+    if KeyRow5 = 1 then          ' if there is a high on KeyRow4
+       select case Column
+              case 1
+                   key = $E0     ' On/Off
+              case 2
+                   key = $00     ' 0
+              case 3
+                   key = $03     ' 3
+              case 4
+                   key = $06     ' 6
+              case 5
+                   key = $09     ' 9
+              case 6
+                   key = $E1     ' Colour
+              case 7
+                   key = $E2     ' UHC
+              case 8
+                   key = $E3     ' 25-100x
+       end select
+       Goto IntOnChange_Exit     ' quickly out of here
+    end if
+    
+    '===========================================================================
+    ' Service EM14 Rotary Encoder "BUTTON" ' equivalent to ... if Button(PORTB, 2, 1, 1)  then
+    '===========================================================================
+    if encBut = 1 then        ' check encoder button button
+          encBut_On = 1       ' *** to be cleared in software in the program main loop
+          Goto IntOnChange_Exit     ' quickly out of here
+    end if
+    '===========================================================================
+    ' Service EM14 Rotary Encoder direction "encoder movement"
+    '===========================================================================
+    '
+    '      Rotary encoder output table (clockWise rotation):
+    '      -------------------------------------------------
+    '             00
+    '             01 between move (half detent)
+    '             11
+    '             10 between move (half detent)
+    '
+    '     Using XOR
+    '
+    '               OldPOS   : 0     0     3     3
+    '               NewPos   : 1     2     1     2
+    '               movement : CW   CCW   CCW    CW
+    '           XOR -------------------------------
+    '                          1     2     2     1
+    '
+    ' So, if NewPos XOR OldPos = 1 => increment
+    '        Newpos XOR OldPos = 2 => Decrement    
+    '---------------------------------------------------------------------------
+    EncodeTemp.1 = EncA
+    EncodeTemp.0 = EncB
+    If EncodeTemp = OldEncoder Then  
+       Goto IntOnChange_Exit
+    end if
+    OldEncoder = OldEncoder >> 1
+    OldEncoder = OldEncoder xor EncodeTemp
+    If OldEncoder.0 = 0 Then
+        Inc(EncoderCount)    ' increase on right direction
+        EncoderDirection = 0 ' direction: Right
+    Else
+        Dec(EncoderCount)
+        EncoderDirection = 1 ' direction: Left
+    End If
+    '
+    OldEncoder = EncodeTemp
+    ' eventual aici de declarat un flag de stare : encoder moved ... etc
+    '---------------------------------------------------------------------------
+    '
+    
+IntOnChange_Exit:
+    ' for demo
+    intOnChage_Flag = 1
+    '
+    'ON__T5CON_bit = 1
+    ' Clear their Interrupt flags
+    portb_dump = portG        ' clear mismatch condition
+    portb_dump = portB        ' clear mismatch condition
+    portb_dump = portD        ' clear mismatch condition
+    CNIF_bit = 0              ' clear change notice interrupt flag
+end sub
+
+
+
+
+
+
+
+' constants declarations
+'const ...
+
+' variables declarations
+'dim ...
+
+' procedures declarations
+'sub procedure sub_procedure_name([dim byref] [const] ParamName as [^]type, [dim byref] [const] ParamName2, ParamName3 as [^]type) [ilevel 0x123] [overload] [forward]
+'  <local declarations>
+'  ...
+'end sub
+
+' functions declarations
+'sub function sub_function_name([dim byref] [const] ParamName as [^]type, [dim byref] [const] ParamName2, ParamName3 as [^]type) as [^]type [ilevel 0x123] [overload] [forward]
+'  <local declarations>
+'  ...
+'end sub
+
+end.

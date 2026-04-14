@@ -1,0 +1,164 @@
+'*************************************************************************
+'*
+'*  EEPROM_24LC256.mbas  --  EEPROM 24LC256 Interface (Read/Write Library)
+'*                           as found on Cerebot Mx4 board
+'*************************************************************************
+'*      Author:                Gabi Mihaila
+'*      Copyright 2011, Gabi Mihaila.
+'*************************************************************************
+'*
+'*     This is the EEPROM Driver needed to Save/Restore presets
+'*
+'*************************************************************************
+'*     Revision History:
+'*
+'*     08/01/2011(GM): created
+'*     08/03/2011(GM): completed/tested  v.01
+'*     10/20/2011(GM): added Page Write/Read procedures v.02
+'************************************************************************
+'*------------------------------ Example --------------------------------
+'*        DisableInterrupts()    '?
+'*        counter_1 = 0
+'*        while counter_1 < 16
+'*          EEPROM_24LC256_WrSingle(counter_1,counter_1)
+'*          '
+'*          temp_1 = EEPROM_24LC256_RdSingle(counter_1)
+'*          '
+'*          bytetohex(temp_1,txt_debug)
+'*          UART1_Write_Text("Valoarea citita: ")
+'*          UART1_Write_Text(txt_debug)
+'*          UART1_Write(13)
+'*          UART1_Write(10)
+'*
+'*          delay_ms(2000)
+'*          inc(counter_1)
+'*        wend
+'*        EnableInterrupts()     '?
+'*-----------------------------------------------------------------------
+module EEPROM_MX4Ck_24LC256_v02
+
+
+sub procedure EEPROM_24LC256_Init()
+sub procedure EEPROM_24LC256_WrSingle(dim wAddr as word, dim wData as byte)
+sub procedure EEPROM_24LC256_WrPage(dim PageNo as word, dim byref wrData as byte[64])
+sub function  EEPROM_24LC256_RdSingle(dim rAddr as word) as byte
+sub procedure EEPROM_24LC256_RdSeq(dim rAddr as word, dim byref rdData as byte[64], dim rLen as byte)
+sub procedure EEPROM_24LC256_RdPage(dim PageNo as word, dim byref rdData as byte[64])
+
+
+implements
+
+'--------------- Performs 24LC256 Init
+sub procedure EEPROM_24LC256_Init()
+  I2C2_Init_Advanced(80000, 100000)        ' using 80Mhz PBCLK and i2c BUS speed of 400Khz
+end sub
+
+'--------------- Writes data to 24LC256 EEPROM - signle location
+sub procedure EEPROM_24LC256_WrSingle(dim wAddr as word, dim wData as byte)
+  dim status as byte           ' internal variable
+  I2C2_Start()                 ' issue I2C2 start signal
+  I2C2_Write(0xA0)             ' send byte via I2C2  (command to 24LC256)
+  I2C2_Write(Hi(wAddr))        ' send high byte (address of EEPROM location)
+  I2C2_Write(Lo(wAddr))        ' send low byte (address of EEPROM location)
+  I2C2_Write(wData)            ' send data (data to be written)
+  I2C2_Stop()                  '
+  ' now poll the eeprom so we know when the write sequence is completed
+  I2C2_Start()                 ' issue I2C2 start signal
+  status = I2C2_Write(0xA0)    ' get the error
+  while status                 ' repeat until status = 0
+        I2C2_Start()           ' re-issue start command
+        status = I2C2_Write(0xA0)   ' re-send write control and get the error
+        nop                    ' important la 80Mhz peripheral clock
+  wend
+end sub
+
+
+sub procedure EEPROM_24LC256_WrPage(dim PageNo as word, dim byref wrData as byte[64])
+  dim status as byte           ' internal variable
+  dim counter as byte          ' internal variable
+  dim wAddr as word            ' page address
+  '
+  wAddr = PageNo * 64          ' calculate the Page Address
+  '
+  I2C2_Start()                 ' issue I2C2 start signal
+  I2C2_Write(0xA0)             ' send byte via I2C2  (command to 24LC256)
+  I2C2_Write(Hi(wAddr))        ' send high byte (address of EEPROM location)
+  I2C2_Write(Lo(wAddr))        ' send low byte (address of EEPROM location)
+  '
+  counter = 0
+  while (counter < 63 )
+    I2C2_Write(wrData[counter])           ' send data (data to be written)
+    Inc(counter)
+  wend
+  I2C2_Write(wrData[counter])            ' send last data byte (data to be written)
+  I2C2_Stop()                            ' and STOP
+   ' now poll the eeprom so we know when the write sequence is completed
+  I2C2_Start()                 ' issue I2C2 start signal
+  status = I2C2_Write(0xA0)    ' get the error
+  while status                 ' repeat until status = 0
+        I2C2_Start()           ' re-issue start command
+        status = I2C2_Write(0xA0)   ' re-send write control and get the error
+        nop                    ' important la 80Mhz peripheral clock
+  wend
+end sub
+
+
+
+
+'--------------- Reads data from 24LC256 EEPROM - single location (random)
+sub function  EEPROM_24LC256_RdSingle(dim rAddr as word) as byte
+  I2C2_Start()                 ' issue I2C2 start signal
+  I2C2_Write(0xA0)             ' send byte via I2C2  (device address + W)
+  I2C2_Write(Hi(rAddr))        ' send high byte (address of EEPROM location)
+  I2C2_Write(Lo(rAddr))        ' send low byte (address of EEPROM location)
+  I2C2_Restart()               ' issue I2C signal repeated start
+  I2C2_Write(0xA1)             ' send byte (device address + R)
+  result = I2C2_Read(1)        ' Read the data (NO acknowledge)
+'  while (I2C2_Is_Idle() = 0)   ' Wait for the read cycle to finish
+'    nop
+'  wend
+  I2C2_Stop()
+end sub
+
+'--------------- Reads data from 24LC256 EEPROM - sequential read
+sub procedure EEPROM_24LC256_RdSeq(dim rAddr as word, dim byref rdData as byte[64], dim rLen as byte)
+  dim counter as byte
+
+  I2C2_Start()                 ' issue I2C2 start signal
+  I2C2_Write(0xA0)             ' send byte via I2C2  (device address + W)
+  I2C2_Write(Hi(rAddr))        ' send high byte (address of EEPROM location)
+  I2C2_Write(Lo(rAddr))        ' send low byte (address of EEPROM location)
+  I2C2_Restart()               ' issue I2C signal repeated start
+  I2C2_Write(0xA1)             ' send byte (device address + R)
+  counter = 0
+  while (counter < (rLen - 1) )
+    rdData[counter] = I2C2_Read(0)   ' read data (YES acknowledge)
+    Inc(counter)
+  wend
+  rdData[counter] = I2C2_Read(1)     ' last data is red WITH ack
+  I2C2_Stop()
+end sub
+
+'--------------- Reads data from 24LC256 EEPROM - sequential read
+sub procedure EEPROM_24LC256_RdPage(dim PageNo as word, dim byref rdData as byte[64])
+  dim counter as byte
+  dim rAddr as word            ' page address
+  '
+  rAddr = PageNo * 64          ' calculate the Page Address
+  '
+  I2C2_Start()                 ' issue I2C2 start signal
+  I2C2_Write(0xA0)             ' send byte via I2C2  (device address + W)
+  I2C2_Write(Hi(rAddr))        ' send high byte (address of EEPROM location)
+  I2C2_Write(Lo(rAddr))        ' send low byte (address of EEPROM location)
+  I2C2_Restart()               ' issue I2C signal repeated start
+  I2C2_Write(0xA1)             ' send byte (device address + R)
+  counter = 0
+  while (counter < 63 )
+    rdData[counter] = I2C2_Read(0)   ' read data (YES acknowledge)
+    Inc(counter)
+  wend
+  rdData[counter] = I2C2_Read(1)     ' last data is red WITH ack
+  I2C2_Stop()
+end sub
+
+end.

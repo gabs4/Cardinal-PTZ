@@ -1,0 +1,843 @@
+'*******************************************************************************
+' * Project name:
+'     Cardinal - PTZ Keypad system
+' * Target Platform:
+'     PIC32
+' * Copyright:  Gabi Mihaila
+'*******************************************************************************
+'        Author:         Gabi Mihaila
+'        Copyright       VGabi Mihaila 2011
+'*******************************************************************************
+' * Description:
+'        This program represent the firmware for the PTZ Keypad Controller.
+'        It is using a PIC32 microcontroller.
+'
+'*******************************************************************************
+'  Revision History:
+'                02/10/2013 (GabiM) : created
+'                06/05/2013 (GabiM) : RC01
+'*******************************************************************************
+'  Interupt Priorities:
+'                 Priority      Sub-priority
+'-------------------------------------------------------------------------------
+' - Core Timer       7                3       '// LED1 toggle @500ms // ....
+
+' - On Change        7                0       '// key select  // encoder dir/counter read .
+
+' - ADC              4                0       '// sampling selected channels completed
+
+' - Timer4           6                1       '// @4 to 50ms Focus Speed/Direction Update
+' - Timer5           6                0       '// @10ms Keypad Matrix scan //  @20ms ADC processing .
+
+' - DMA 0            5                2       '// UART Rx
+' - DMA 1            5                1       '// UART Tx
+
+' - UART 1           4                1       '// Rx
+' - UART 2           4                0       '// Rx
+'
+'-------------------------------------------------------------------------------
+'
+'  TIMERS
+'-------------------------------------------------------------------------------
+' Core Timer         7                3       100us tick    Enabled Interrupt
+' Timer3             4                0       125us tick    Disabled Interrupt
+' Timer4             6                1     4..50ms tick    Enabled Interrupt
+' Timer5             6                0       10ms  tick    Enabled Interrupt
+
+'-------------------------------------------------------------------------------
+'
+'*******************************************************************************
+' * Test configuration:
+'     MCU:             P32MX460F512L  CEREBOT
+
+'     Oscillator:      XT, 80.000MHz
+'     SW:              mikroBasic PRO for PIC32
+' * NOTES:
+'    -
+' * APPLICATION NOTE:
+'*******************************************************************************
+program Cardinal
+
+
+' Declarations section 
+
+'include "Ampire_12864C_v05"
+'include "CEREBOT_KEYPAD_IO_v01"                 ' Board I/O pins declarations
+'include "EEPROM_MX4Ck_24LC256_v02"              ' EEprom Driver Module
+'include "UART2_PARSER_v17_PelcoD_Axis"          ' UART Driver Module
+'include "core_timer_v06"                        ' Core Timer Driver Module
+'include "glcd_fonts_v01"                        ' GLCD Fonts collection used
+'include "rotary_encoder_v01"                    ' rotary encoder & keypad drivers
+'include "Timer3_Handler_v01"                    ' Timer3 Intrerupt handler :
+'include "Timer5_Handler_v01"                    ' Timer5 Intrerupt handler : keypad columns scan
+'include "dma_uart_v01"                          ' dma channels 0 & 1 - uart driver
+'include "DMA_2_ADC_SCAN_v01"                    ' dma channel 2      - ADC scan - driver
+'include "ADC_setup_v02"                         ' ADC module setup
+'include "graphical_elements_v01"                ' graphical elements/sliders/etc
+'include "Timer4_Handler_v01"                    ' Timer4 Intrerupt handler : Rotary Encoder - Focus translation
+
+'*******************************************************************************
+'* Declarations (globals):
+'*******************************************************************************
+
+' symbols declarations
+
+' constants declarations
+
+
+
+' structures declarations
+
+' variables declarations
+
+
+
+
+
+ dim txt_debug                    as string[20]          ' debug text used in conversions for uart
+ dim version_txt as string[6]
+ dim serial_id_txt as string[8]
+ dim testAddress as longword
+ dim testword as word
+ dim testbyte as byte
+ dim samplesNo as byte
+ dim ttr as byte
+ dim my_word_counter as word
+ '------------------------------------------------------------------------------
+
+     
+ ' keypad related
+ dim newKey as byte
+ 
+ 
+
+
+'-------------------------------------------------------------------------------
+' procedures declarations
+
+sub procedure DeviceInit()
+     ' Microchip recommends typing unused pins to ground
+     PORTA = 0
+     PORTB = 0
+     PORTC = 0
+     PORTD = 0
+     PORTE = 0
+     PORTF = 0
+     PORTG = 0
+
+     TRISA = 0
+     TRISB = 0
+     TRISC = 0
+     TRISD = 0
+     TRISE = 0
+     TRISF = 0
+     TRISG = 0
+
+
+     ' Set the LEDs as ouputs
+     trisLed1 = 1
+     trisLed2 = 1
+     trisLed3 = 1
+     trisLed4 = 1
+     ' make all LEDs Off
+     LED1off  = 1
+     LED2off  = 1
+     LED3off  = 1
+     LED4off  = 1
+
+     ' TO DO pin settings/declaration
+     '--------------------------------------------------------------------------
+     ' Ampire initial TRIS
+     '--------------------------------------------------------------------------
+     GLCD_CS1_Direction = 0
+     GLCD_CS2_Direction = 0
+     GLCD_RS_Direction  = 0
+     GLCD_RW_Direction  = 0
+     GLCD_EN_Direction  = 0
+     GLCD_RST_Direction = 0
+     '
+     GLCD_D0_Direction = 0
+     GLCD_D1_Direction = 0
+     GLCD_D2_Direction = 0
+     GLCD_D3_Direction = 0
+     GLCD_D4_Direction = 0
+     GLCD_D5_Direction = 0
+     GLCD_D6_Direction = 0
+     GLCD_D7_Direction = 0
+     '--------------------------------------------------------------------------
+     ' DMA declarations/etc
+     '--------------------------------------------------------------------------
+     dma0int_flag = 0
+     dma1int_flag = 0
+     '
+     dch0intclr = $00ff
+     dch1intclr = $00ff
+     '
+     rxbuf[0] = 0
+     rxbuf[1] = 0
+     rxbuf[2] = 0
+     rxbuf[3] = 0
+     '
+     txbuf[0] = 0
+     txbuf[1] = 0
+     txbuf[2] = 0
+     txbuf[3] = 0
+     '
+     zoomDir = 0
+     'lastZoomDir = 0
+     lastZoomSpeed = 0
+     '--------------------------------------------------------------------------
+     ' pot Speed Tables
+     panDir = 0
+     tiltDir = 0
+     zoomDir = 0
+     focusDir = 0
+     '--------------------------------------------------------------------------
+     PanResponse_Flag = 0
+     TiltResponse_Flag = 0
+     ZoomResponse_Flag = 0
+     FocusResponse_Flag = 0
+     
+end sub
+
+
+sub procedure AppInit()
+'        Description:
+'                Performs application specific initialization. Sets devices
+'                and global variables for application.
+    ' init globals
+    '-------------------
+    LED1off = 1    '\
+    LED2off = 1    '  \
+    LED3off = 1    '  / ALL LEDs Off
+    LED4off = 1    '/
+    '
+    RS485_TX = 1   ' RS485 interface in transmit mode
+    
+    delay_ms(50)   ' 300
+    '-------------------------------------------------------------------------------
+    '   UART 1 SETUP
+    '------------------------------------
+    UART1_Init_Advanced(2400, 80000, _UART_HIGH_SPEED, _UART_8BIT_NOPARITY,_UART_ONE_STOPBIT)
+    Delay_ms(50)             ' Wait for UART module to stabilize
+    '--------------------------------------
+    U1IP0_bit = 1            ' set interrupt
+    U1IP1_bit = 0            ' priority
+    U1IP2_bit = 0            ' to 4
+    '
+    U1IS0_bit = 0            ' sub prio to 1
+    U1IS1_bit = 1            '
+    '
+    URXISEL1_bit = 0         ' 0x = Interrupt flag bit is set when a character is received  
+    U1RXIF_bit = 0           ' ensure interrupt not pending
+    
+    UTXISEL1_bit = 0        '?
+    UTXISEL0_bit = 1
+    '---------------------------------------------------------------------------
+    ' *** to add Interrupt declares
+    '
+    '---------------------------------------------------------------------------
+    '   UART 2 SETUP
+    '---------------------------------------------------------------------------
+    UART2_Init_Advanced(2400, 80000, _UART_HIGH_SPEED, _UART_8BIT_NOPARITY,_UART_ONE_STOPBIT)
+    Delay_ms(50)             ' Wait for UART module to stabilize
+    '--------------------------------------
+    U2IP0_bit = 1            ' set interrupt
+    U2IP1_bit = 0            ' priority
+    U2IP2_bit = 0            ' to 7
+    '
+    U2IS0_bit = 0            ' sub prio to 0
+    U2IS1_bit = 0            '
+    '
+    URXISEL1_U2STA_bit = 0   ' 0x = Interrupt flag bit is set when a character is received
+    U2RXIF_bit = 0           ' ensure interrupt not pending
+
+    '---------------------------------------------------------------------------
+    ' serial strings
+    version_txt = "001"
+    serial_id_txt = "DAVES"        ' Daves Unit
+    '
+    '---------------------------------------------------------------------------
+
+ end sub
+
+
+
+
+
+
+
+
+
+
+    '***************************************************************************
+main:   '   Main program
+    '***************************************************************************
+    'orgall(0x9FC00000)
+    
+    
+    
+    DeviceInit()             ' I/O TRIS Declares
+    '
+    OpenCoreTimer(10000)     ' configure the core timer roll-over rate (100uS)           100ticks@10ms     1000ticks@1ms
+    CoreTimerInit()          ' init the Core Timer               - using Core Timer
+    '
+    EEPROM_24LC256_Init()    ' init the EEprom module here the first thing in MAIN. Else, for whatever reasons it will not work...
+    '
+    ' Other variable initialisation prior to port/pins direction setup
+    glcd_data_dir = 0        ' glcd module start in output mode
+    '
+    '===========================================================================
+    ' ADC MODULE SETUP
+    '===========================================================================
+     my_ADC_Init()           ' all necessary ADC initialisation
+    '===========================================================================
+    ' initializari module driver
+    enckey_init()            ' rotary encoder & keypad driver initialization
+
+    'initDMA2()               ' initialisation for DMA channel 2
+    Timer3_Init()            ' 8Khz sampling time trigger
+    Timer4_Init()            '
+    Timer5_Init()            ' keypad scanning, adc sampling time tick
+    glcdInit()               ' graphical lcd init
+    init_messages()
+
+    '===========================================================================
+    AppInit()                ' init rest of main app  and enable global Interrupts
+    '===========================================================================
+    UART2_Enable()           ' enable UART  2
+    '===========================================================================
+    ' INTERRUPTS enable/set/etc
+    initDMA_global()         ' global DMA enable
+                             'initDMA0()               ' initialisation for DMA channel 0
+    initDMA1()               ' initialisation for DMA channel 1
+    '===========================================================================
+    ' Enable UART1 Rx Interrupts
+    'U1RXIE_bit = 1                            ' Enable UART intterupt
+    ' Enable UART2 Rx Interrupts
+    U2RXIE_bit = 1                            ' Enable UART intterupt
+    '---------------------------------------------------------------------------
+    ' Enable multi-vector interrupts.
+    EI()                     ' Enable all interrupts
+    '===========================================================================
+
+
+    '---------------------------------------------------------------------------
+    ' Startup GLCD Splash Screen
+    '---------------------------------------------------------------------------
+    glcdCls()                ' clear screen
+    '
+    ' dma
+    'dma0int_flag = 0
+    dma1int_flag = 0
+
+    'dch0intclr = $00ff
+    dch1intclr = $00ff
+    '
+
+    printC(0, 56, @decode_6x5  , "Copyright 2013")
+    printC(0, 15, @font9x14    , "Gabi Mihaila  ")
+    
+    
+
+    
+    
+    delay_ms(500)           ' delay for drama
+    ' etc
+    '---------------------------------------------------------------------------
+    ' working screen
+    '---------------------------------------------------------------------------
+    ' test rotary encoder
+    glcdCls()
+    EncoderCount = 0
+    intOnChage_Flag = 0
+
+
+    '---------------------------------------------------------------------------
+    ' position and print the joystock sliders object
+    ' this is ok for   display_screen = 0
+    joystick_sliders(125-43, 2)      ' <<<
+    '
+    screen_0_print()                 ' print default screen
+    '---------------------------------------------------------------------------
+'    waitDMA_1()                                ' wait for completion of ongoing DMA block transfer
+'    sendAllStop()
+'    waitDMA_1()                               ' wait for completion of ongoing DMA block transfer
+    sendAllStop()
+    zoomdirsent = 0
+    '---------------------------------------------------------------------------
+    ' variables default for screen / displaying
+    '---------------------------------------------------------------------------
+    pt_speed = 1
+    focus_speed = 1
+    last_pt_speed = 0      ' we set a different value here so that it will be updated on first pass
+    last_focus_speed = 0   ' we set a different value here so that it will be updated on first pass
+    display_screen = 0     ' first display screen: the default
+    '---------------------------------------------------------------------------
+    ' Restore from eeprom
+    '---------------------------------------------------------------------------
+    SAVED_camID = 1 '  this is for UART parser and should match the curent used cam.id
+    CLR_Pelco_Frame()
+    
+    
+    
+    '===========================================================================
+    ' CLEAN STARTUP
+    '===========================================================================
+    delay_ms(200)
+    '
+    DI()
+      panMoved = 0
+      tiltMoved = 0
+      zoomMoved = 0
+      focusMoved = 0
+      focusSpeed = 0
+      lastFocusSpeed = 0
+      zoomSpeed = 0
+      lastZoomSpeed = 0
+    EI()
+    waitDMA_1()          ' wait for completion of ongoing DMA block transfer
+    sendAllStop()
+    '---------------------------------------------------------------------------
+
+
+
+
+
+'
+'
+'
+'    while true
+'          '-----------------------------------------------------------------------
+'        'if UART_ACTIVITY = 1 then
+'           'Pelco_D_Parser()
+'           '
+'           'printC(100,48,@icons2, "0")   ' Null St-By
+'           'printD(50,48,@f8x8,MyRxChar)
+'           '
+'           '--------------------------------------------------------------------
+'           if PanResponse_Flag = 1 then
+'              printPanAbsolute()
+'              CLR_Pelco_Frame()
+'
+'              PanResponse_Flag = 0
+'           end if
+'           '--------------------------------------------------------------------
+'           if TiltResponse_Flag = 1 then
+'
+'              TiltResponse_Flag = 0
+'           end if
+'           '--------------------------------------------------------------------
+'           if ZoomResponse_Flag = 1 then
+'
+'              ZoomResponse_Flag = 0
+'           end if
+'           '--------------------------------------------------------------------
+'           if FocusResponse_Flag = 1 then
+'
+'              FocusResponse_Flag = 0
+'           end if
+'           '--------------------------------------------------------------------
+'           'UART_ACTIVITY = 0
+'
+'        'else
+'          'printc(50,48,@f8x8,"     ")
+'        'end if
+'        '-----------------------------------------------------------------------
+'   wend
+'
+'
+
+
+
+
+
+
+
+
+
+
+
+
+    '---------------------------------------------------------------------------
+    ' MAIN PROGRAM LOOP
+    '
+    '
+    '---------------------------------------------------------------------------
+    '
+    while true      ' so far a complete cycle loop = 5.03ms (200Hz)
+        '
+        '***********************************************************************
+        ' UPDATING POTS VALUES OBJECTS
+        '***********************************************************************
+        '-----------------------------------------------------------------------
+        ' focus update  // trigered by Timer4 @ each 50ms
+        '-----------------------------------------------------------------------
+        #ifNdef updateFocus_onTimer then
+        if updateFocus_flag = 1 then
+           updateFocus()  ' 0.55us
+        end if
+        #endif
+        '-----------------------------------------------------------------------
+        ' Update graphical UI for Joystick (if sliders enabled)
+        '-------------------------------------------------------------
+        ' eventual astea se pun pe un timer de 1.5ms period sa trigereze una dupa alta...
+        '-----------------------------------------------------------------------
+        if t3works = 1 then
+           pan_slider(oldPan)             ' 1.44ms   // check for PAN pot changes
+           tilt_slider(oldTilt)           ' 1.44ms
+           zoom_slider(oldZoom)           ' 1.44ms
+           focus_slider(deltaEncoder)     ' 1.44ms
+           t3works = 0
+        end if
+        '-----------------------------------------------------------------------
+        '-----------------------------------------------------------------------
+        ' Normalize and keep midpots at 512 value (mentinere pe mijloc cursa...)
+        '-----------------------------------------------------------------------
+        if process_adc = 1 then
+           normalize_midpot()   ' takes 0.90us   .. try to keep the mid pot positions at 512 value
+           process_adc = 0      ' done processing, so clear flag
+        end if
+        '-----------------------------------------------------------------------
+        
+        
+        
+        '***********************************************************************
+        ' UPDATING DISPLAY OBJECTS
+        '***********************************************************************
+
+        '-----------------------------------------------------------------------
+        ' updating the speed selection for P/T and Focus
+        '-----------------------------------------------------------------------
+         if display_screen = 0 then
+            ' check for P/T speed
+            if pt_speed <> last_pt_speed then
+               '
+               if pt_speed = 0 then
+                  printC(49,20,@icons1, "K")   ' SLOW    ' 26h
+               end if
+               if pt_speed = 1 then
+                  printC(49,20,@icons1, "J")   ' MEDIUM    ' 26h
+               end if
+               if pt_speed = 2 then
+                  printC(49,20,@icons1, "I")   ' FAST    ' 26h
+               end if
+               last_pt_speed = pt_speed
+               '
+            end if
+            ' check for Focus speed
+            if focus_speed <> last_focus_speed then
+               if focus_speed = 0 then
+                  printC(49,26,@icons1, "K")   ' SLOW    ' 26h
+               end if
+               if focus_speed = 1 then
+                  printC(49,26,@icons1, "J")   ' MEDIUM    ' 26h
+               end if
+               if focus_speed = 2 then
+                 printC(49,26,@icons1, "I")   ' FAST    ' 26h
+               end if
+               last_focus_speed = focus_speed
+            end if
+         end if
+        '-----------------------------------------------------------------------
+
+        '***********************************************************************
+        ' If we have a new key pressed , or the Focus button was pressed
+        '-----------------------------------------------------------------------
+        if intOnChage_Flag = 1 then                        ' if we have any action on the keypad or rotary encoder
+           '
+           '<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+           if encBut_On = 1 then                           ' if it is the rotary encoder BUTTON
+              ' to add : the Action on this event
+              inc(EncoderCount)                            ' demo test: increment a counter
+              '
+              encBut_On = 0                                ' reset flag
+           end if                                          '
+           '<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+           '--------------------------------------------------------------------
+           if Key <> $FF then                              ' if its is a key
+              '-----------------------------------------------------------------
+              'keyPressed_flag = 1   ' void any other key for the next 100ms
+              '-----------------------------------------------------------------
+              ' check if it is a unique command key
+              'if (key > 10) and (newKey <> key) then       ' try sending only once while respective key is pressed
+              if key >= 10 then       ' try sending only once while respective key is pressed
+                 '-----------------
+                 CNIE_bit = 0              ' disable CN interrupts
+                 CNIF_bit = 0
+                 'Key = $FF
+                 keyPressed_flag = 1   ' void any other key for the next 100ms
+                 '-----------------
+                 RS485_TX = 1    '<<<<<<<   RS485 Module armed
+                 '------------------------------------
+              'if key >= 10 then       ' try sending only once while respective key is pressed
+                 unique_command(Key)                       ' this procedure will check also for valid unique commands values
+              end if
+              '-----------------------------------------------------------------
+              if  key < 10     then                             ' we have digits in input
+                  CNIE_bit = 0              ' disable CN interrupts
+                  CNIF_bit = 0
+                  'Key = $FF
+                  keyPressed_flag = 1   ' void any other key for the next 100ms
+                  digit_command(Key)
+              end if
+              '-----------------------------------------------------------------                                    '
+              newKey = key                                 ' make a copy
+              '-----------------------------------------------------------------
+              ' to add : the Action for this event
+              #ifdef print_pots_values then
+              byteTohex(key,txt_debug)                     ' demo test
+              printC(0,32,@font9x14, txt_debug)            '
+              #endif
+              '
+           end if
+           '--------------------------------------------------------------------
+           intOnChage_Flag = 0                             ' and reset flag
+           '
+
+        end if
+        '***********************************************************************
+
+
+
+        '----------------------------------------------------------------------
+        ' PAN - detect joystick axis movement
+        '----------------------------------------------------------------------
+        if panMoved = 1 then
+           '
+           'showTx()
+           '-----------------------------------
+           ' RS485 Module armed
+           RS485_TX = 1    '<<<<<<<<<<<<<<<<<
+           '------------------------------------
+           ' set a flag that the speed sent was >0 ... so we have to send a zero speed on this axis
+           panSGzero = 1   ' pan speed greater than zero
+           '
+           sendPan(panDir , panSpeed)
+           '
+           #ifdef print_pots_values then
+           bytetostr(panSpeed, txt_debug)      '\
+           printc(32, 0, @f8x8, txt_debug)     '/ 8.15ms
+           #endif
+           '
+           panMoved = 0
+        end if
+        '
+        if (panSpeed = 0) and (panSGzero = 1) then
+           sendPanStop()
+           '
+           #ifdef print_pots_values then
+           bytetostr(panSpeed, txt_debug)      '\
+           printc(32, 0, @f8x8, txt_debug)     '/ 8.15ms
+           #endif
+           '
+           panSGzero = 0       ' reset flag
+           '
+        end if
+        '----------------------------------------------------------------------
+
+        '----------------------------------------------------------------------
+        ' TILT - detect joystick axis movement
+        '----------------------------------------------------------------------
+        if tiltMoved = 1 then
+           '-----------------------------------
+           ' RS485 Module armed
+           RS485_TX = 1    '<<<<<<<<<<<<<<<<<
+           '------------------------------------
+           ' set a flag that the speed sent was >0 ... so we have to send a zero speed on this axis
+           tiltSGzero = 1   ' tilt speed greater than zero
+           '
+           sendTilt(tiltDir , tiltSpeed)
+           '
+           #ifdef print_pots_values then
+           bytetostr(tiltSpeed, txt_debug)      '\
+           printc(32, 12, @f8x8, txt_debug)     '/ 8.15ms
+           #endif
+            '
+           tiltMoved = 0
+        end if
+        '
+        if (tiltSpeed = 0) and (tiltSGzero = 1) then
+           ' send tilt stop
+           sendTiltStop()
+           '
+           #ifdef print_pots_values then
+           bytetostr(tiltSpeed, txt_debug)      '\
+           printc(32, 12, @f8x8, txt_debug)     '/ 8.15ms
+           #endif
+           '
+           '
+           tiltSGzero = 0       ' reset flag
+        end if
+         '----------------------------------------------------------------------
+
+
+        '----------------------------------------------------------------------
+        ' ZOOM - detect joystick axis movement
+        '----------------------------------------------------------------------
+        '
+        if zoomSpeed <> lastZoomSpeed then            ' if we have a change on zoom speed
+           '
+           waitDMA_1()                                ' wait for completion of ongoing DMA block transfer
+           sendZoomSpeed()                            ' send the zoom speed
+           lastZoomSpeed = zoomSpeed                  ' update last zoom speed for next check
+        end if
+        '
+        if zoomMoved = 1 then                         ' if we have any action on the zoom pot
+           '-----------------------------------
+           ' RS485 Module armed
+           RS485_TX = 1    '<<<<<<<<<<<<<<<<<
+           '------------------------------------
+           waitDMA_1()                                ' wait for completion of ongoing DMA block transfer
+           sendZoomDir()                              ' send the zoom direction/move command
+            '
+           #ifdef print_pots_values then
+           bytetostr(zoomSpeed, txt_debug)            '\ tests print zoom pot percent
+           printc(32, 24, @f8x8, txt_debug)           '/ 8.15ms
+           #endif
+           '
+           zoomSGzero = 1                             ' set a flag that the zoom speed is greater than zero
+           zoomMoved = 0                              ' reset the flag
+        end if
+        '
+        if (zoomSpeed = 0) and (zoomSGzero = 1) then  ' if the zoom is in motion and the zoom pot is released
+           waitDMA_1()                                ' wait for completion of ongoing DMA block transfer
+           sendAllStop()                              ' send stop all command
+                                                      ' here can be worked in conjunction with LV2 receiving firmware to care for zoomSpeed = 0 , etc...
+           '
+           #ifdef print_pots_values then
+           bytetostr(zoomSpeed, txt_debug)            '\ tests print zoom pot percent
+           printc(32, 24, @f8x8, txt_debug)           '/ 8.15ms
+           #endif
+           '
+           waitDMA_1()                                ' wait for completion of ongoing DMA block transfer
+           sendAllStop()
+           waitDMA_1()                                ' wait for completion of ongoing DMA block transfer
+           sendAllStop()
+           zoomSGzero = 0                             ' reset flag
+        end if
+        '---------------------------------------------------------------------
+
+
+
+        '-----------------------------------------------------------------------
+        ' Focus : rotary encoder movement detection and (to Add) Action for Event
+        '-----------------------------------------------------------------------
+         if focusSpeed <> lastFocusSpeed then            ' if we have a change on zoom speed
+            '
+            waitDMA_1()                                ' wait for completion of ongoing DMA block transfer
+            sendFocusSpeed()                            ' send the zoom speed
+            waitDMA_1()
+            sendFocusSpeed()                            ' send the zoom speed
+            lastFocusSpeed = FocusSpeed                  ' update last zoom speed for next check
+         end if
+         '
+         if focusMoved = 1 then
+            '-----------------------------------
+            ' RS485 Module armed
+            RS485_TX = 1    '<<<<<<<<<<<<<<<<<
+            '------------------------------------
+            waitDMA_1()                                ' wait for completion of ongoing DMA block transfer
+            sendFocusDir()                             ' send the focus direction/move command
+            '
+            #ifdef print_pots_values then
+            bytetostr(focusSpeed, txt_debug)      '\
+            printc(32, 36, @f8x8, txt_debug)      '/ 8.15ms
+            #endif
+            '
+            ' set a flag that the speed sent was >0 ... so we have to send a zero speed on this axis
+            focusSGzero = 1   ' focus speed greater than zero
+            focusMoved = 0
+         end if
+         '
+         if (focusSpeed = 0) and (focusSGzero = 1) then
+            ' send focus stop
+            sendAllStop()                              ' send stop all command
+                                                       ' here can be worked in conjunction with LV2 receiving firmware to care for zoomSpeed = 0 , etc...
+            '
+            #ifdef print_pots_values then
+            bytetostr(focusSpeed, txt_debug)      '\
+            printc(32, 36, @f8x8, txt_debug)      '/ 8.15ms
+            #endif
+            '
+            waitDMA_1()                                ' wait for completion of ongoing DMA block transfer
+            sendAllStop()
+            waitDMA_1()                                ' wait for completion of ongoing DMA block transfer
+            sendAllStop()
+            focusSGzero = 0       ' reset flag
+         end if
+        '-----------------------------------------------------------------------
+
+        '
+         if printStbyFlag = 1 then
+            printStby()
+            RS485_RX = 1   ' RS485 interface in receive mode
+         end if
+        '
+        '-----------------------------------------------------------------------
+        if sendAndClear = 1 then                  ' clear input display line
+           '
+           printC(5,35,@f13x16,"   ")
+           '
+           sendAndClear = 0
+        end if
+        '-----------------------------------------------------------------------
+        if query_extended_flag = 1 then
+           printExtended()
+           entered_Number = 0
+           digits_Entered = 0
+           ' printC(5,35,@f13x16,"   ")
+           query_extended_flag = 2   ' set it for next level where we input the numbers
+
+        end if
+        if query_extended_flag = 3 then
+           ' clear icon
+           'RS485_RX = 1
+           printC(49,2,@icons2, "6")   ' Null St-By
+           query_extended_flag = 0
+        end if
+        
+        
+        
+        '-----------------------------------------------------------------------
+        'if UART_ACTIVITY = 1 then
+           'Pelco_D_Parser()
+           '
+           'printC(100,48,@icons2, "0")   ' Null St-By
+           '
+           '--------------------------------------------------------------------
+           if PanResponse_Flag = 1 then
+              printPanAbsolute()
+              '
+              PanResponse_Flag = 0
+           end if
+           '--------------------------------------------------------------------
+           if TiltResponse_Flag = 1 then
+              printTiltAbsolute()
+              '
+              TiltResponse_Flag = 0
+           end if
+           '--------------------------------------------------------------------
+           if ZoomResponse_Flag = 1 then
+              printZoomAbsolute()
+              '
+              ZoomResponse_Flag = 0
+           end if
+           '--------------------------------------------------------------------
+           if FocusResponse_Flag = 1 then
+              printFocusAbsolute()
+              '
+              FocusResponse_Flag = 0
+           end if
+           '--------------------------------------------------------------------
+           'UART_ACTIVITY = 0
+        'end if
+        '-----------------------------------------------------------------------
+
+    wend
+
+
+
+
+
+end.

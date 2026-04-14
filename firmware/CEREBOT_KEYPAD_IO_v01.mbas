@@ -1,0 +1,303 @@
+'************************************************************************
+'*
+'*  CEREBOT_IO_v01.mbas   --  Cerebot 32MX4Interface Declarations
+'*
+'*************************************************************************
+'*      Author:                Gabi Mihaila
+'*      Copyright 2013, Gabi Mihaila.
+'*************************************************************************
+'*
+'*     This header file contains symbol declarations describing ports and
+'*     pins for access to the on-board i/o devices and interface connector
+'*     pins on the Digilent Cerebot 32MX4 board.
+'*
+'*************************************************************************
+'*     Revision History:
+'*
+'*     04/01/2013(GM): created
+'************************************************************************
+
+'---------------------------------------------------------------
+'                                On-Board I/O Declarations
+'---------------------------------------------------------------
+
+
+module CEREBOT_IO_v01
+'include <include other modules>
+
+'********************************************************
+' Interface:   globals
+'********************************************************
+
+' symbols declarations
+'---------------------------------------------------------------
+'            On-Board LEDS I/O Declarations
+'---------------------------------------------------------------
+const LED1            = 10   ' LATb.10
+dim trisLED1  as sbit at TRISBCLR.LED1
+dim LED1on    as sbit at LATBSET.LED1
+dim LED1off   as sbit at LATBCLR.LED1
+dim LED1tog   as sbit at LATBINV.LED1
+
+const LED2            = 11
+dim trisLED2  as sbit at TRISBCLR.LED2
+dim LED2on    as sbit at LATBSET.LED2
+dim LED2off   as sbit at LATBCLR.LED2
+dim LED2tog   as sbit at LATBINV.LED2
+
+const LED3            = 12
+dim trisLED3  as sbit at TRISBCLR.LED3
+dim LED3on    as sbit at LATBSET.LED3
+dim LED3off   as sbit at LATBCLR.LED3
+dim LED3tog   as sbit at LATBINV.LED3
+
+const LED4            = 13
+dim trisLED4  as sbit at TRISBCLR.LED4
+dim LED4on    as sbit at LATBSET.LED4
+dim LED4off   as sbit at LATBCLR.LED4
+dim LED4tog   as sbit at LATBINV.LED4
+
+'-------------------------------------------------------------------------------
+'         const Definitions for Servo Connectors
+'-------------------------------------------------------------------------------
+'const Servo1            = 12
+'dim trisServo1  as sbit at TRISGCLR.Servo1
+'dim Servo1on    as sbit at LATGSET.Servo1
+'dim Servo1off   as sbit at LATGCLR.Servo1
+'dim Servo1tog   as sbit at LATGINV.Servo1
+'
+'const Servo2            = 13
+'dim trisServo2  as sbit at TRISGCLR.Servo2
+'dim Servo2on    as sbit at LATGSET.Servo2
+'dim Servo2off   as sbit at LATGCLR.Servo2
+'dim Servo2tog   as sbit at LATGINV.Servo2
+'
+'const Servo3            = 14
+'dim trisServo3  as sbit at TRISGCLR.Servo3
+'dim Servo3on    as sbit at LATGSET.Servo3
+'dim Servo3off   as sbit at LATGCLR.Servo3
+'dim Servo3tog   as sbit at LATGINV.Servo3
+'
+'const Servo4            = 15
+'dim trisServo4  as sbit at TRISGCLR.Servo4
+'dim Servo4on    as sbit at LATGSET.Servo4
+'dim Servo4off   as sbit at LATGCLR.Servo4
+'dim Servo4tog   as sbit at LATGINV.Servo4
+'
+'const Servo5            = 0
+'dim trisServo5  as sbit at TRISGCLR.Servo5
+'dim Servo5on    as sbit at LATGSET.Servo5
+'dim Servo5off   as sbit at LATGCLR.Servo5
+'dim Servo5tog   as sbit at LATGINV.Servo5
+'
+'const Servo6            = 1
+'dim trisServo6  as sbit at TRISGCLR.Servo6
+'dim Servo6on    as sbit at LATGSET.Servo6
+'dim Servo6off   as sbit at LATGCLR.Servo6
+'dim Servo6tog   as sbit at LATGINV.Servo6
+'
+'const Servo7            = 0
+'dim trisServo7  as sbit at TRISFCLR.Servo7
+'dim Servo7on    as sbit at LATFSET.Servo7
+'dim Servo7off   as sbit at LATFCLR.Servo7
+'dim Servo7tog   as sbit at LATFINV.Servo7
+'
+'const Servo8            = 1
+'dim trisServo8  as sbit at TRISFCLR.Servo8
+'dim Servo8on    as sbit at LATFSET.Servo8
+'dim Servo8off   as sbit at LATFCLR.Servo8
+'dim Servo8tog   as sbit at LATFINV.Servo8
+
+'-------------------------------------------------------------------------------
+'            RS485 Module -  I/O Declarations
+'-------------------------------------------------------------------------------
+dim RS485_RTS          as sbit at TRISFCLR.13                  ' PIN JH.4 (RF.13)
+dim RS485_RX           as sbit at LATFCLR.13
+dim RS485_TX           as sbit at LATFSET.13
+
+
+'-------------------------------------------------------------------------------
+'            GLCD Module -  I/O Declarations
+'-------------------------------------------------------------------------------
+' Glcd module connections
+dim GLCD_D0 as sbit at RE0_bit                             ' ALL JA Connector
+    GLCD_D1 as sbit at RE1_bit
+    GLCD_D2 as sbit at RE2_bit
+    GLCD_D3 as sbit at RE3_bit
+    GLCD_D4 as sbit at RE4_bit
+    GLCD_D5 as sbit at RE5_bit
+    GLCD_D6 as sbit at RE6_bit
+    GLCD_D7 as sbit at RE7_bit
+
+dim GLCD_D0_Direction as sbit at TRISE0_bit
+    GLCD_D1_Direction as sbit at TRISE1_bit
+    GLCD_D2_Direction as sbit at TRISE2_bit
+    GLCD_D3_Direction as sbit at TRISE3_bit
+    GLCD_D4_Direction as sbit at TRISE4_bit
+    GLCD_D5_Direction as sbit at TRISE5_bit
+    GLCD_D6_Direction as sbit at TRISE6_bit
+    GLCD_D7_Direction as sbit at TRISE7_bit
+
+dim GLCD_CS1 as sbit at LATD6_bit                          ' JD7
+    GLCD_CS2 as sbit at LATC2_bit                          ' JD10
+    GLCD_RS  as sbit at LATD9_bit                          ' JD3
+    GLCD_RW  as sbit at LATc1_bit                          ' JD4
+    GLCD_EN  as sbit at LATD10_bit                         ' JD9
+    GLCD_RST as sbit at LATD7_bit                          ' JD1
+
+dim GLCD_CS1_Direction as sbit at TRISD6_bit
+    GLCD_CS2_Direction as sbit at TRISC2_bit
+    GLCD_RS_Direction  as sbit at TRISD9_bit
+    GLCD_RW_Direction  as sbit at TRISC1_bit
+    GLCD_EN_Direction  as sbit at TRISD10_bit
+    GLCD_RST_Direction as sbit at TRISD7_bit
+' End Glcd module connections
+'-------------------------------------------------------------------------------
+
+
+'-------------------------------------------------------------------------------
+'            5x8 KEYPAD Module -  I/O Declarations
+'-------------------------------------------------------------------------------
+' ROWS
+' Row 1 (left to right)
+dim KeyRow1_DIR        as sbit at TRISGSET.9              ' JB.1 (RG.9) CN11
+dim KeyRow1            as sbit at PORTG.9
+' Row 2
+dim KeyRow2_DIR        as sbit at TRISGSET.8              ' JB.2 (RG.8) CN10
+dim KeyRow2            as sbit at PORTG.8
+' Row 3
+dim KeyRow3_DIR        as sbit at TRISGSET.7              ' JB.3 (RG.7) CN9
+dim KeyRow3            as sbit at PORTG.7
+' Row 4
+dim KeyRow4_DIR        as sbit at TRISGSET.6              ' JB.4 (RG.6) CN8
+dim KeyRow4            as sbit at PORTG.6
+' Row 5
+dim KeyRow5_DIR        as sbit at TRISDSET.5              ' JB.8 (RD.5) CN14
+dim KeyRow5            as sbit at PORTD.5
+
+
+' COLUMNS
+' Column 1 (left to right)
+dim KeyCol1_dir        as sbit at TRISGCLR.12             ' JC.1 (RG.12)
+dim KeyCol1_On         as sbit at LATGSET.12
+dim KeyCol1_Off        as sbit at LATGCLR.12
+' Column 2
+dim KeyCol2_dir        as sbit at TRISGCLR.13             ' JC.2 (RG.13)
+dim KeyCol2_On         as sbit at LATGSET.13
+dim KeyCol2_Off        as sbit at LATGCLR.13
+' Column 3
+dim KeyCol3_dir        as sbit at TRISGCLR.14             ' JC.3 (RG.14)
+dim KeyCol3_On         as sbit at LATGSET.14
+dim KeyCol3_Off        as sbit at LATGCLR.14
+' Column 4
+dim KeyCol4_dir        as sbit at TRISGCLR.15             ' JC.4 (RG.15)
+dim KeyCol4_On         as sbit at LATGSET.15
+dim KeyCol4_Off        as sbit at LATGCLR.15
+' Column 5
+dim KeyCol5_dir        as sbit at TRISGCLR.0             ' JC.7 (RG.0)
+dim KeyCol5_On         as sbit at LATGSET.0
+dim KeyCol5_Off        as sbit at LATGCLR.0
+' Column 6
+dim KeyCol6_dir        as sbit at TRISGCLR.1             ' JC.8 (RG.1)
+dim KeyCol6_On         as sbit at LATGSET.1
+dim KeyCol6_Off        as sbit at LATGCLR.1
+' Column 7
+dim KeyCol7_dir        as sbit at TRISFCLR.0             ' JC.9 (RF.0)
+dim KeyCol7_On         as sbit at LATFSET.0
+dim KeyCol7_Off        as sbit at LATFCLR.0
+' Column 8
+dim KeyCol8_dir        as sbit at TRISFCLR.1             ' JC.10 (RF.1)
+dim KeyCol8_On         as sbit at LATFSET.1
+dim KeyCol8_Off        as sbit at LATFCLR.1
+
+
+
+'-------------------------------------------------------------------------------
+'            ROTARY Encoder Module -  I/O Declarations
+'-------------------------------------------------------------------------------
+dim encA_dir           as sbit at TRISBSET.0              ' JJ.1 (RB.0)  CN2
+dim encA               as sbit at PORTB.0                 ' initial state pulled up
+dim encB_dir           as sbit at TRISBSET.1              ' JJ.2 (RB.1)  CN3
+dim encB               as sbit at PORTB.1                 ' initial state pulled up
+'
+dim encBut_dir         as sbit at TRISBSET.2              ' JJ.3 (RB.2)  CN4
+dim encBut             as sbit at PORTB.2                 ' initial state pulled down
+
+
+'-------------------------------------------------------------------------------
+'            XYZ JOYSTICK Module -  I/O Declarations
+'-------------------------------------------------------------------------------
+dim adcPan_dir         as sbit at TRISBset.4             ' JK.1 (RB.4) AN4
+dim adcTilt_dir        as sbit at TRISBset.5             ' JK.1 (RB.5) AN5
+dim adcZoom_dir        as sbit at TRISBset.8             ' JK.1 (RB.8) AN8
+dim adcCenter_dir      as sbit at TRISBset.9             ' JK.1 (RB.9) AN9
+
+
+'-------------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+'               Interface Connector Declarations
+'-------------------------------------------------------------------------------
+
+'*******************************************************************************
+
+
+
+
+
+
+
+
+
+' constants declarations
+'const ...
+
+' structures declarations
+'structure ...
+
+' variables declarations
+'dim Name[, Name2...] as [^]type [absolute 0x123] [external] [volatile] [register] [sfr]
+
+' procedures prototypes
+'sub procedure sub_procedure_name([dim byref] [const] ParamName as [^]type, [dim byref] [const] ParamName2, ParamName3 as [^]type)
+
+' functions prototypes
+'sub function sub_function_name([dim byref] [const] ParamName as [^]type, [dim byref] [const] ParamName2, ParamName3 as [^]type) as [^]type
+
+'********************************************************
+'* Implementation:
+'********************************************************
+
+implements
+
+' constants declarations
+'const ...
+
+' variables declarations
+'dim ...
+
+' procedures declarations
+'sub procedure sub_procedure_name([dim byref] [const] ParamName as [^]type, [dim byref] [const] ParamName2, ParamName3 as [^]type) [ilevel 0x123] [overload] [forward]
+'  <local declarations>
+'  ...
+'end sub
+
+' functions declarations
+'sub function sub_function_name([dim byref] [const] ParamName as [^]type, [dim byref] [const] ParamName2, ParamName3 as [^]type) as [^]type [ilevel 0x123] [overload] [forward]
+'  <local declarations>
+'  ...
+'end sub
+
+end.

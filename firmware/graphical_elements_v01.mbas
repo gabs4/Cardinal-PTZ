@@ -1,0 +1,1302 @@
+'************************************************************************
+'*
+'*  graphical_elements_v01.mbas   --
+'*
+'*************************************************************************
+'*      Author:                Gabi Mihaila
+'*      Copyright 2013, Gabi Mihaila.
+'*************************************************************************
+'*
+'*
+'*************************************************************************
+'*     Revision History:
+'*
+'*     05/3/2013(GM): created
+'************************************************************************
+module graphical_elements_v01
+
+
+include "CEREBOT_KEYPAD_IO_v01"    ' Board I/O pins declarations
+include "Ampire_12864C_v05"
+include "glcd_fonts_v01"
+
+'*******************************************************************************
+'* Declarations (globals):
+'*******************************************************************************
+
+' constants
+
+
+
+
+' symbols declarations
+'symbol ...
+
+
+' structures declarations
+'...
+
+' variables declarations
+
+dim sliders_x                as byte        ' index position saved
+dim sliders_y                as byte        '
+'
+dim old_panpot_slider        as integer     ' old value plotted
+dim old_tiltpot_slider       as integer     '
+dim old_zoompot_slider       as integer     '
+dim old_focuspot_slider      as integer     '
+'
+dim panLeftSlider            as byte
+dim tiltLeftSlider           as byte
+dim zoomLeftSlider           as byte
+dim focusLeftSlider          as byte
+
+
+
+' following should be calculated in calibration the everytime read from eeprom
+dim panpot_min               as integer
+dim panpot_max               as integer
+dim tiltpot_min              as integer
+dim tiltpot_max              as integer
+dim zoompot_min              as integer
+dim zoompot_max              as integer
+dim focuspot_min             as integer
+dim focuspot_max             as integer
+
+dim oldslider_pan as integer
+dim oldslider_tilt as integer
+dim oldslider_zoom as integer
+dim oldslider_focus as integer
+'
+dim PanAbsolute as word
+dim TiltAbsolute as word
+dim ZoomAbsolute as word
+dim FocusAbsolute as word
+
+
+
+
+dim printTxFlag as byte     external
+dim printStbyFlag as byte   external
+dim txIcon_counter as word  external
+dim camID as byte           external
+dim query_extended_flag as byte external
+
+
+'*******************************************************************************
+' PROTOTYPES
+'*******************************************************************************
+sub procedure joystick_sliders (dim x as byte, dim y as byte)
+sub procedure pan_slider( dim potval as integer)
+sub procedure tilt_slider( dim potval as integer)
+sub procedure zoom_slider(dim potval as integer)
+sub procedure focus_slider( dim potval as integer)
+sub procedure clearPanSlider()
+sub procedure clearTiltSlider()
+sub procedure clearZoomSlider()
+sub procedure clearFocusSlider()
+sub procedure screen_0_print()
+sub procedure printTx()
+sub procedure printRx()
+sub procedure printStby()
+sub procedure showTx()
+sub procedure printExtended()
+sub procedure printPanAbsolute()
+sub procedure printTiltAbsolute()
+sub procedure printZoomAbsolute()
+sub procedure printFocusAbsolute()
+
+
+implements
+'*******************************************************************************
+' PROICEDURES & FUNCTIONS
+'*******************************************************************************
+
+sub procedure printPanAbsolute()
+    printC(5,54,@f8x8,"PAN abs: ")
+    printC(75,54,@f8x8,"      ")
+    printABS(75,54,@f8x8,PanAbsolute)
+end sub
+
+sub procedure printTiltAbsolute()
+    printC(5,54,@f8x8,"TILTabs: ")
+    printC(75,54,@f8x8,"      ")
+    printABS(75,54,@f8x8,TiltAbsolute)
+end sub
+
+sub procedure printZoomAbsolute()
+    printC(5,54,@f8x8,"ZOOMabs: ")
+    printC(75,54,@f8x8,"      ")
+    printABS(75,54,@f8x8,ZoomAbsolute)
+end sub
+
+sub procedure printFocusAbsolute()
+    printC(5,54,@f8x8,"FOCUS : ")
+    printC(75,54,@f8x8,"      ")
+    printABS(75,54,@f8x8,FocusAbsolute)
+end sub
+
+
+sub procedure printTx()
+    printTxFlag = 1
+    printC(63,2,@icons2, "4")   ' Tx
+end sub
+
+sub procedure printRx()
+    printTxFlag = 1
+    printC(63,2,@icons2, "5")   ' Rx
+end sub
+
+sub procedure printStby()
+    printC(63,2,@icons2, "6")   ' Null St-By
+    printStbyFlag = 0
+end sub
+
+sub procedure printExtended()
+    printC(49,2,@icons2, "7")   ' EX tended
+end sub
+
+sub procedure showTx()
+'    if query_extended_flag = 3 then
+'        printTxFlag = 0
+'        'waitDMA_1()
+'        'RS485_RX = 1   ' RS485 interface in receive mode
+'        exit
+'    end if
+    '
+    if printTxFlag = 0 then       ' print only if not shown
+       printTxFlag = 1
+       printTx()                  ' sets printTxFlag
+    else
+       DI()
+         txIcon_counter = 0
+       EI()
+    end if
+end sub
+
+
+
+
+'===============================================================================
+' Print the fixed position and not changeable elements for the Screen 0 Display
+'===============================================================================
+sub procedure screen_0_print()
+    ' line around the screen
+    drawline(  0,  0, 127,  0, 1)     ' top    horizontal
+    drawline(  0, 63, 127, 63, 1)     ' bottom horizontal
+    drawline(  0,  0,   0, 63, 1)     ' left   vertical
+    drawline(127,  0, 127, 63, 1)     ' right  vertical
+    ' left vertical line to sliders
+    drawline( 78,  0,  78, 33, 1)     ' mid vertical upper part
+    '
+    '---------------------------------------------------------------------------
+    printC(1,1,@vit_logo, "3")          ' logo
+    drawline(  1, 18, 78, 18, 1)        ' line under logo
+    '
+    printC(2,20,@icons1, "N")           ' P/T
+    printC(24,20,@icons1, "L")          ' SPEED
+
+    '
+    printC(2,26,@icons1, "M")           ' FOCUS
+    printC(24,26,@icons1, "L")          ' SPEED    ' 20h
+    ' a line under the sliders
+    drawline(  0, 33, 127, 33, 1)       ' middle on y32
+    '
+    printC(80,26,@icons1, "H")          ' CAM.ID:
+    printD(104,26,@decode_6x5, camID)   ' camID variable
+    '
+    
+    '---------------------------------------------------------------------------
+    'printC(10,55,@icons1, "C")         ' LENS
+    'printC(31,55,@icons1, "B")         ' 25-100
+    '---------------------------------------------------------------------------
+    
+
+    
+    
+end sub
+
+
+'===============================================================================
+' PRINT THE FIXED ELEMENTS ONLY
+'===============================================================================
+sub procedure joystick_sliders (dim x as byte, dim y as byte) ' for now
+    dim temp_byte as byte
+    '
+    sliders_x = x            ' update global variables
+    sliders_y = y            '
+    '
+    panLeftSlider = 0        ' start with a known value
+    tiltLeftSlider = 0
+    zoomLeftSlider = 0
+    focusLeftSlider = 0
+    ' ## e nevoie sa calculam cursa min/max pe pot ca sa stabilim din start ce valoare e pe o unitate de afisat....
+    '
+    drawline(x+19, y+0, x+19, y+22, 1)                     ' vertical mid line
+    ' dots @ y+2
+    for temp_byte = 0 to 38 step 2
+        put_pixel(x+temp_byte , y+2, 1 )
+    next temp_byte
+    ' dots @ y+8
+    for temp_byte = 0 to 38 step 2
+        put_pixel(x+temp_byte , y+8, 1 )
+    next temp_byte
+    ' dots @ y+14
+    for temp_byte = 0 to 38 step 2
+        put_pixel(x+temp_byte , y+14, 1 )
+    next temp_byte
+    ' dots @ y+20
+    for temp_byte = 0 to 38 step 2
+        put_pixel(x+temp_byte , y+20, 1 )
+    next temp_byte
+    '
+    ' print "P"
+    put_pixel(x+40, y+0, 1)   put_pixel(x+41, y+0, 1)   put_pixel(x+42, y+0, 1)
+    put_pixel(x+40, y+1, 1)   put_pixel(x+42, y+1, 1)
+    put_pixel(x+40, y+2, 1)   put_pixel(x+41, y+2, 1)   put_pixel(x+42, y+2, 1)
+    put_pixel(x+40, y+3, 1)
+    put_pixel(x+40, y+4, 1)
+    ' print "T"
+    put_pixel(x+40, y+6, 1)   put_pixel(x+41, y+6, 1)   put_pixel(x+42, y+6, 1)
+    put_pixel(x+41, y+7, 1)
+    put_pixel(x+41, y+8, 1)
+    put_pixel(x+41, y+9, 1)
+    put_pixel(x+41, y+10, 1)
+    ' print "Z"
+    put_pixel(x+40, y+12, 1)   put_pixel(x+41, y+12, 1)   put_pixel(x+42, y+12, 1)
+    put_pixel(x+42, y+13, 1)
+    put_pixel(x+41, y+14, 1)
+    put_pixel(x+40, y+15, 1)
+    put_pixel(x+40, y+16, 1)   put_pixel(x+41, y+16, 1)   put_pixel(x+42, y+16, 1)
+    ' print "F"
+    put_pixel(x+40, y+18, 1)   put_pixel(x+41, y+18, 1)   put_pixel(x+42, y+18, 1)
+    put_pixel(x+40, y+19, 1)
+    put_pixel(x+40, y+20, 1)   put_pixel(x+41, y+20, 1)
+    put_pixel(x+40, y+21, 1)
+    put_pixel(x+40, y+22, 1)
+    '
+    
+    ' remove after tests ###
+    panpot_min = 120
+    panpot_max = 925
+    
+    
+end sub
+
+' this procedure takes: 719.66us
+sub procedure clearPanSlider()
+     if panLeftSlider = 1 then
+        drawHline(sliders_x+0, sliders_y+1, sliders_x+18, 0)  ' clear previous slider upper part
+        drawHline(sliders_x+0, sliders_y+3, sliders_x+18, 0)  ' clear previous slider lower part
+     else
+        drawHline(sliders_x+20, sliders_y+1, sliders_x+38, 0)  ' clear previous slider upper part
+        drawHline(sliders_x+20, sliders_y+3, sliders_x+38, 0)  ' clear previous slider lower part
+     end if
+end sub
+
+sub procedure cleartiltSlider()
+     if tiltLeftSlider = 1 then
+        drawHline(sliders_x+0, sliders_y+7, sliders_x+18, 0)  ' clear previous slider upper part
+        drawHline(sliders_x+0, sliders_y+9, sliders_x+18, 0)  ' clear previous slider lower part
+     else
+        drawHline(sliders_x+20, sliders_y+7, sliders_x+38, 0)  ' clear previous slider upper part
+        drawHline(sliders_x+20, sliders_y+9, sliders_x+38, 0)  ' clear previous slider lower part
+     end if
+end sub
+
+sub procedure clearzoomSlider()
+     if zoomLeftSlider = 1 then
+        drawHline(sliders_x+0, sliders_y+13, sliders_x+18, 0)  ' clear previous slider upper part
+        drawHline(sliders_x+0, sliders_y+15, sliders_x+18, 0)  ' clear previous slider lower part
+     else
+        drawHline(sliders_x+20, sliders_y+13, sliders_x+38, 0)  ' clear previous slider upper part
+        drawHline(sliders_x+20, sliders_y+15, sliders_x+38, 0)  ' clear previous slider lower part
+     end if
+end sub
+
+sub procedure clearFocusSlider()
+     if FocusLeftSlider = 1 then
+        drawHline(sliders_x+0, sliders_y+19, sliders_x+18, 0)  ' clear previous slider upper part
+        drawHline(sliders_x+0, sliders_y+21, sliders_x+18, 0)  ' clear previous slider lower part
+     else
+        drawHline(sliders_x+20, sliders_y+19, sliders_x+38, 0)  ' clear previous slider upper part
+        drawHline(sliders_x+20, sliders_y+21, sliders_x+38, 0)  ' clear previous slider lower part
+     end if
+end sub
+
+
+sub procedure pan_slider( dim potval as integer)
+'    if oldslider_pan = potval then
+'       exit
+'    else
+'       oldslider_pan = potval
+'    end if
+
+    ' middle val
+    clearPanSlider()
+    ' left side
+    if (potval < 512) and (potval >= 492) then
+       'clearPanSlider()
+       put_pixel(sliders_x+18, sliders_y+1, 1)                   ' draw slider value upper part
+       put_pixel(sliders_x+18, sliders_y+3, 1)                   ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 492) and (potval >= 473) then
+       'clearPanSlider()
+       drawHline(sliders_x+17, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+17, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 473) and (potval >= 453) then
+       'clearPanSlider()
+       drawHline(sliders_x+16, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+16, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 453) and (potval >= 434) then
+       'clearPanSlider()
+       drawHline(sliders_x+15, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+15, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 434) and (potval >= 414) then
+       'clearPanSlider()
+       drawHline(sliders_x+14, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+14, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 414) and (potval >= 394) then
+       'clearPanSlider()
+       drawHline(sliders_x+13, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+13, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 394) and (potval >= 375) then
+       'clearPanSlider()
+       drawHline(sliders_x+12, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+12, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 375) and (potval >= 355) then
+       'clearPanSlider()
+       drawHline(sliders_x+11, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+11, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 355) and (potval >= 336) then
+       'clearPanSlider()
+       drawHline(sliders_x+10, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+10, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 336) and (potval >= 316) then
+       'clearPanSlider()
+       drawHline(sliders_x+9, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+9, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 316) and (potval >= 296) then
+       'clearPanSlider()
+       drawHline(sliders_x+8, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+8, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 296) and (potval >= 277) then
+       'clearPanSlider()
+       drawHline(sliders_x+7, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+7, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 277) and (potval >= 257) then
+       'clearPanSlider()
+       drawHline(sliders_x+6, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+6, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 257) and (potval >= 238) then
+       'clearPanSlider()
+       drawHline(sliders_x+5, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+5, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 238) and (potval >= 218) then
+       'clearPanSlider()
+       drawHline(sliders_x+4, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+4, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 218) and (potval >= 198) then
+       'clearPanSlider()
+       drawHline(sliders_x+3, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+3, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 198) and (potval >= 179) then
+       'clearPanSlider()
+       drawHline(sliders_x+2, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+2, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if (potval < 179) and (potval >= 159) then
+       'clearPanSlider()
+       drawHline(sliders_x+1, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+1, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    if  potval < 159  then
+       'clearPanSlider()
+       drawHline(sliders_x+0, sliders_y+1, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+0, sliders_y+3, sliders_x+18, 1)         ' draw slider value lower part
+       panLeftSlider = 1
+    end if
+    '
+    ' right side
+    if (potval > 512) and (potval <= 532) then
+       'clearPanSlider()
+       put_pixel(sliders_x+20, sliders_y+1, 1)                   ' draw slider value upper part
+       put_pixel(sliders_x+20, sliders_y+3, 1)                   ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 532) and (potval <= 551) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+21, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+21, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 551) and (potval <= 571) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+22, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+22, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 571) and (potval <= 590) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+23, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+23, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 590) and (potval <= 610) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+24, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+24, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 610) and (potval <= 630) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+25, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+25, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 630) and (potval <= 649) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+26, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+26, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 649) and (potval <= 669) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+27, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+27, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 669) and (potval <= 688) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+28, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+28, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 688) and (potval <= 708) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+29, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+29, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 708) and (potval <= 728) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+30, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+30, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 728) and (potval <= 747) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+31, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+31, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 747) and (potval <= 767) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+32, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+32, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 767) and (potval <= 786) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+33, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+33, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 786) and (potval <= 806) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+34, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+34, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 806) and (potval <= 826) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+35, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+35, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 826) and (potval <= 845) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+36, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+36, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 845) and (potval <= 865) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+37, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+37, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    if (potval > 865) and (potval <= 1023) then
+       'clearPanSlider()
+       drawHline(sliders_x+20, sliders_y+1, sliders_x+38, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+3, sliders_x+38, 1)         ' draw slider value lower part
+       panLeftSlider = 0
+    end if
+    '
+end sub
+
+' this procedure takes: 1.44ms
+'------------------------------------------------
+sub procedure tilt_slider( dim potval as integer)
+'    if oldslider_tilt = potval then
+'       exit
+'    else
+'       oldslider_tilt = potval
+'    end if
+    ' middle val
+    cleartiltSlider()
+    ' left side
+    if (potval < 512) and (potval >= 492) then
+       'cleartiltSlider()
+       put_pixel(sliders_x+18, sliders_y+7, 1)                   ' draw slider value upper part
+       put_pixel(sliders_x+18, sliders_y+9, 1)                   ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 492) and (potval >= 473) then
+       'cleartiltSlider()
+       drawHline(sliders_x+17, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+17, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 473) and (potval >= 453) then
+       'cleartiltSlider()
+       drawHline(sliders_x+16, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+16, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 453) and (potval >= 434) then
+       'cleartiltSlider()
+       drawHline(sliders_x+15, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+15, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 434) and (potval >= 414) then
+       'cleartiltSlider()
+       drawHline(sliders_x+14, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+14, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 414) and (potval >= 394) then
+       'cleartiltSlider()
+       drawHline(sliders_x+13, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+13, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 394) and (potval >= 375) then
+       'cleartiltSlider()
+       drawHline(sliders_x+12, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+12, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 375) and (potval >= 355) then
+       'cleartiltSlider()
+       drawHline(sliders_x+11, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+11, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 355) and (potval >= 336) then
+       'cleartiltSlider()
+       drawHline(sliders_x+10, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+10, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 336) and (potval >= 316) then
+       'cleartiltSlider()
+       drawHline(sliders_x+9, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+9, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 316) and (potval >= 296) then
+       'cleartiltSlider()
+       drawHline(sliders_x+8, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+8, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 296) and (potval >= 277) then
+       'cleartiltSlider()
+       drawHline(sliders_x+7, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+7, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 277) and (potval >= 257) then
+       'cleartiltSlider()
+       drawHline(sliders_x+6, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+6, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 257) and (potval >= 238) then
+       'cleartiltSlider()
+       drawHline(sliders_x+5, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+5, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 238) and (potval >= 218) then
+       'cleartiltSlider()
+       drawHline(sliders_x+4, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+4, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 218) and (potval >= 198) then
+       'cleartiltSlider()
+       drawHline(sliders_x+3, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+3, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 198) and (potval >= 179) then
+       'cleartiltSlider()
+       drawHline(sliders_x+2, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+2, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if (potval < 179) and (potval >= 159) then
+       'cleartiltSlider()
+       drawHline(sliders_x+1, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+1, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    if  potval < 159  then
+       'cleartiltSlider()
+       drawHline(sliders_x+0, sliders_y+7, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+0, sliders_y+9, sliders_x+18, 1)         ' draw slider value lower part
+       tiltLeftSlider = 1
+    end if
+    '
+    ' right side
+    if (potval > 512) and (potval <= 532) then
+       'cleartiltSlider()
+       put_pixel(sliders_x+20, sliders_y+7, 1)                   ' draw slider value upper part
+       put_pixel(sliders_x+20, sliders_y+9, 1)                   ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 532) and (potval <= 551) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+21, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+21, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 551) and (potval <= 571) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+22, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+22, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 571) and (potval <= 590) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+23, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+23, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 590) and (potval <= 610) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+24, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+24, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 610) and (potval <= 630) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+25, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+25, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 630) and (potval <= 649) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+26, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+26, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 649) and (potval <= 669) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+27, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+27, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 669) and (potval <= 688) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+28, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+28, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 688) and (potval <= 708) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+29, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+29, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 708) and (potval <= 728) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+30, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+30, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 728) and (potval <= 747) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+31, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+31, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 747) and (potval <= 767) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+32, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+32, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 767) and (potval <= 786) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+33, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+33, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 786) and (potval <= 806) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+34, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+34, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 806) and (potval <= 826) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+35, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+35, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 826) and (potval <= 845) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+36, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+36, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 845) and (potval <= 865) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+37, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+37, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    if (potval > 865) and (potval <= 1023) then
+       'cleartiltSlider()
+       drawHline(sliders_x+20, sliders_y+7, sliders_x+38, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+9, sliders_x+38, 1)         ' draw slider value lower part
+       tiltLeftSlider = 0
+    end if
+    '
+end sub
+
+
+sub procedure zoom_slider( dim potval as integer)
+'    if oldslider_zoom = potval then
+'       exit
+'    else
+'       oldslider_zoom = potval
+'    end if
+    ' middle val
+    clearzoomSlider()
+    ' left side
+    if (potval < 512) and (potval >= 497) then
+       'clearzoomSlider()
+       put_pixel(sliders_x+18, sliders_y+13, 1)                   ' draw slider value upper part
+       put_pixel(sliders_x+18, sliders_y+15, 1)                   ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 497) and (potval >= 482) then
+       'clearzoomSlider()
+       drawHline(sliders_x+17, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+17, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 482) and (potval >= 468) then
+       'clearzoomSlider()
+       drawHline(sliders_x+16, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+16, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 468) and (potval >= 453) then
+       'clearzoomSlider()
+       drawHline(sliders_x+15, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+15, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 453) and (potval >= 438) then
+       'clearzoomSlider()
+       drawHline(sliders_x+14, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+14, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 438) and (potval >= 423) then
+       'clearzoomSlider()
+       drawHline(sliders_x+13, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+13, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 423) and (potval >= 408) then
+       'clearzoomSlider()
+       drawHline(sliders_x+12, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+12, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 408) and (potval >= 394) then
+       'clearzoomSlider()
+       drawHline(sliders_x+11, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+11, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 394) and (potval >= 379) then
+       'clearzoomSlider()
+       drawHline(sliders_x+10, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+10, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 379) and (potval >= 364) then
+       'clearzoomSlider()
+       drawHline(sliders_x+9, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+9, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 364) and (potval >= 349) then
+       'clearzoomSlider()
+       drawHline(sliders_x+8, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+8, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 349) and (potval >= 334) then
+       'clearzoomSlider()
+       drawHline(sliders_x+7, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+7, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 334) and (potval >= 320) then
+       'clearzoomSlider()
+       drawHline(sliders_x+6, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+6, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 320) and (potval >= 305) then
+       'clearzoomSlider()
+       drawHline(sliders_x+5, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+5, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 305) and (potval >= 290) then
+       'clearzoomSlider()
+       drawHline(sliders_x+4, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+4, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 290) and (potval >= 275) then
+       'clearzoomSlider()
+       drawHline(sliders_x+3, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+3, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 275) and (potval >= 260) then
+       'clearzoomSlider()
+       drawHline(sliders_x+2, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+2, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if (potval < 260) and (potval >= 246) then
+       'clearzoomSlider()
+       drawHline(sliders_x+1, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+1, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    if  potval < 246  then
+       'clearzoomSlider()
+       drawHline(sliders_x+0, sliders_y+13, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+0, sliders_y+15, sliders_x+18, 1)         ' draw slider value lower part
+       zoomLeftSlider = 1
+    end if
+    '
+    ' right side
+    if (potval > 512) and (potval <= 527) then
+       'clearzoomSlider()
+       put_pixel(sliders_x+20, sliders_y+13, 1)                   ' draw slider value upper part
+       put_pixel(sliders_x+20, sliders_y+15, 1)                   ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 527) and (potval <= 542) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+21, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+21, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 542) and (potval <= 556) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+22, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+22, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 556) and (potval <= 571) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+23, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+23, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 571) and (potval <= 586) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+24, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+24, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 586) and (potval <= 601) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+25, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+25, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 601) and (potval <= 616) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+26, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+26, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 616) and (potval <= 630) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+27, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+27, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 630) and (potval <= 645) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+28, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+28, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 645) and (potval <= 660) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+29, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+29, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 660) and (potval <= 675) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+30, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+30, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 675) and (potval <= 690) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+31, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+31, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 690) and (potval <= 704) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+32, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+32, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 704) and (potval <= 719) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+33, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+33, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 719) and (potval <= 734) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+34, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+34, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 734) and (potval <= 749) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+35, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+35, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 749) and (potval <= 764) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+36, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+36, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 764) and (potval <= 778) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+37, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+37, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    if (potval > 778) and (potval <= 1023) then
+       'clearzoomSlider()
+       drawHline(sliders_x+20, sliders_y+13, sliders_x+38, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+15, sliders_x+38, 1)         ' draw slider value lower part
+       zoomLeftSlider = 0
+    end if
+    '
+end sub
+
+
+sub procedure focus_slider( dim potval as integer)
+'    if oldslider_focus = potval then
+'       exit
+'    else
+'       oldslider_focus = potval
+'    end if
+    ' middle val
+    clearfocusSlider()
+    ' left side
+    if (potval < 512) and (potval >= 492) then
+       'clearfocusSlider()
+       put_pixel(sliders_x+18, sliders_y+19, 1)                   ' draw slider value upper part
+       put_pixel(sliders_x+18, sliders_y+21, 1)                   ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 492) and (potval >= 473) then
+       'clearfocusSlider()
+       drawHline(sliders_x+17, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+17, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 473) and (potval >= 453) then
+       'clearfocusSlider()
+       drawHline(sliders_x+16, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+16, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 453) and (potval >= 434) then
+       'clearfocusSlider()
+       drawHline(sliders_x+15, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+15, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 434) and (potval >= 414) then
+       'clearfocusSlider()
+       drawHline(sliders_x+14, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+14, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 414) and (potval >= 394) then
+       'clearfocusSlider()
+       drawHline(sliders_x+13, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+13, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 394) and (potval >= 375) then
+       'clearfocusSlider()
+       drawHline(sliders_x+12, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+12, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 375) and (potval >= 355) then
+       'clearfocusSlider()
+       drawHline(sliders_x+11, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+11, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 355) and (potval >= 336) then
+       'clearfocusSlider()
+       drawHline(sliders_x+10, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+10, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 336) and (potval >= 316) then
+       'clearfocusSlider()
+       drawHline(sliders_x+9, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+9, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 316) and (potval >= 296) then
+       'clearfocusSlider()
+       drawHline(sliders_x+8, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+8, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 296) and (potval >= 277) then
+       'clearfocusSlider()
+       drawHline(sliders_x+7, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+7, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 277) and (potval >= 257) then
+       'clearfocusSlider()
+       drawHline(sliders_x+6, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+6, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 257) and (potval >= 238) then
+       'clearfocusSlider()
+       drawHline(sliders_x+5, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+5, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 238) and (potval >= 218) then
+       'clearfocusSlider()
+       drawHline(sliders_x+4, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+4, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 218) and (potval >= 198) then
+       'clearfocusSlider()
+       drawHline(sliders_x+3, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+3, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 198) and (potval >= 179) then
+       'clearfocusSlider()
+       drawHline(sliders_x+2, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+2, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if (potval < 179) and (potval >= 159) then
+       'clearfocusSlider()
+       drawHline(sliders_x+1, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+1, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    if  potval < 159  then
+       'clearfocusSlider()
+       drawHline(sliders_x+0, sliders_y+19, sliders_x+18, 1)         ' draw slider value upper part
+       drawHline(sliders_x+0, sliders_y+21, sliders_x+18, 1)         ' draw slider value lower part
+       focusLeftSlider = 1
+    end if
+    '
+    ' right side
+    if (potval > 512) and (potval <= 532) then
+       'clearfocusSlider()
+       put_pixel(sliders_x+20, sliders_y+19, 1)                   ' draw slider value upper part
+       put_pixel(sliders_x+20, sliders_y+21, 1)                   ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 532) and (potval <= 551) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+21, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+21, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 551) and (potval <= 571) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+22, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+22, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 571) and (potval <= 590) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+23, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+23, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 590) and (potval <= 610) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+24, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+24, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 610) and (potval <= 630) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+25, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+25, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 630) and (potval <= 649) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+26, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+26, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 649) and (potval <= 669) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+27, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+27, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 669) and (potval <= 688) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+28, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+28, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 688) and (potval <= 708) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+29, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+29, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 708) and (potval <= 728) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+30, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+30, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 728) and (potval <= 747) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+31, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+31, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 747) and (potval <= 767) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+32, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+32, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 767) and (potval <= 786) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+33, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+33, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 786) and (potval <= 806) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+34, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+34, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 806) and (potval <= 826) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+35, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+35, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 826) and (potval <= 845) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+36, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+36, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 845) and (potval <= 865) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+37, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+37, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    if (potval > 865) and (potval <= 1023) then
+       'clearfocusSlider()
+       drawHline(sliders_x+20, sliders_y+19, sliders_x+38, 1)         ' draw slider value upper part
+       drawHline(sliders_x+20, sliders_y+21, sliders_x+38, 1)         ' draw slider value lower part
+       focusLeftSlider = 0
+    end if
+    '
+end sub
+
+
+end.

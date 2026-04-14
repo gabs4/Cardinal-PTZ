@@ -1,0 +1,127 @@
+'************************************************************************
+'*
+'*  Timer3_Handler_v01.mbas   --  Timer5 Intrerupt Handler
+'*
+'*************************************************************************
+'*      Author:                Gabi Mihaila
+'*      Copyright 2013, Gabi Mihaila.
+'*************************************************************************
+'*
+'*     Timer3 is used to scan the keypad ...
+'*************************************************************************
+'*     Revision History:
+'*
+'*     04/29/2013(GM): created
+'************************************************************************
+module Timer3_Handler_v01
+
+
+
+include "CEREBOT_KEYPAD_IO_v01"    ' Board I/O pins declarations
+
+'*******************************************************************************
+'* Declarations (globals):
+'*******************************************************************************
+
+
+' symbols declarations
+'symbol ...
+
+
+' structures declarations
+'...
+
+' variables declarations
+'...
+
+
+
+dim txt_debug                    as string[20] external         ' debug text used in conversions for uart
+
+dim demo01 as word
+dim t3works as byte
+
+
+'Prototypes
+sub procedure Timer3_Init()
+sub procedure _Timer3Handler() iv IVT_TIMER_3 ilevel 4 ics ICS_AUTO '7 ics ICS_SRS
+
+
+implements
+
+
+'===============================================================================
+' Timer 3 is setup to time-out every 125 microseconds (8Khz Rate). As a result, the module
+' will stop sampling and trigger a conversion on every Timer3 time-out, i.e., Ts=125us.
+'===============================================================================
+sub procedure Timer3_Init() ' Initialisation procedure for Timer3 @ 80Mhz XTAL
+
+
+     demo01 = 0
+     t3works = 0
+     
+    'Set up timer 3 ------------------------------------------------------------
+    ON__T3CON_bit = 0       ' Disable Timer3
+    nop
+    nop
+    '
+    TMR3 = 0                 ' reset timer value to zero
+    PR3 = 4999               ' Trigger ADC1 every 125usec
+    ' Set up timer interrupt
+    T3IP2_bit = 1            ' prio 4
+    T3IP1_bit = 0            '
+    T3IP0_bit = 0            '
+
+    T3IS1_bit = 0            ' sub prio = 0
+    T3IS0_bit = 0            '
+    '
+    T3IF_bit  = 0            '  clear T3IF
+    '
+    'T3CON                   '  ON and  1:2 prescaler
+    TCKPS2_T3CON_bit = 0     ' 011 = 1:8        100 = 1:16
+    TCKPS1_T3CON_bit = 0     ' 101 = 1:32       110 = 1:64     111 = 1:256
+    TCKPS0_T3CON_bit = 1     ' 000 = 1:1        001 = 1:2      010 = 1:4
+    '---------------------------------------------------------------------------
+    ' user variables that need initialisation
+    '
+    '
+    '---------------------------------------------------------------------------
+    T3IE_bit = 1            ' do NOT Enable Timer3 Interrupt
+    ON__T3CON_bit = 1       ' Enable Timer3
+    '
+End sub
+
+sub procedure _Timer3Handler() iv IVT_TIMER_3 ilevel 4 ics ICS_AUTO        ' every 125uS
+    EI()
+    '
+    inc(demo01)
+    if demo01 >= 1600 then      '
+       t3works = 1
+       demo01 = 0
+    end if
+
+    T3IF_bit = 0       ' clear Timer 3
+End sub
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+End.

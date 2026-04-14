@@ -1,0 +1,168 @@
+module DMA_2_ADC_SCAN_v01
+
+
+include "CEREBOT_KEYPAD_IO_v01"        ' Board I/O pins declarations
+
+
+
+'const ADC_SAMPLE_BUFFER_SIZE = 4
+
+
+'dim ADC_SAMPLE_BUFFER  as integer[ADC_SAMPLE_BUFFER_SIZE * 2]    absolute $a0002040
+
+dim ADC_SAMPLE_BUFFER  as longword[16]     absolute $a0002040
+ 
+dim dma2int_flag as byte
+'
+dim potPan as integer     external 'word
+     potTilt as integer   external 'word
+     potZoom as integer   external 'word
+     potCenter as integer external  'word
+
+dim potPanlong as longword
+dim potTiltlong as longword
+dim potZoomlong as longword
+
+dim adcSeq as byte
+
+
+
+'sub procedure initDMA_global()
+sub procedure initDMA2()
+sub procedure DMA_CH2_ISR() iv IVT_DMA_2 ilevel 6 ics ICS_AUTO
+
+
+
+
+
+implements
+
+' Turns on the DMA controller in the PIC */
+'sub procedure initDMA_global()
+'    ON__DMACON_bit = 1                                ' enable the DMA controller
+'    DCH0CON = $03                                     ' channel off, priority 3, no chaining
+'end sub
+
+
+
+' This is the DMA channel 2 setup for the receiver */
+sub procedure initDMA2()
+    '
+    adcSeq = 0  ' start with first channel
+    '
+    DMA2IE_bit = 0       ' disable DMA2
+    DMA2IF_bit = 0       ' clear DMA2 int flag
+    '
+    DCH2ECON=(32 << 8 ) or $10    '                  ' DCH2ECON Specific INTERRUPT IRQ NUMBER for ADC1 (32)
+    SIRQEN_DCH2ECON_bit = 1 '  enabled above but just in case... bit 4
+    '
+    DCH2SSA = KVA_TO_PA(0xBF809070)                  ' ADC1BUF0  virtual address
+    DCH2DSA = KVA_TO_PA(0xA0002040)                  ' RxBuf virtual address
+    '
+    DCH2SSIZ = 4                                     ' source size = 4 bytes
+    DCH2DSIZ = 64                                    ' destination size = Size for the 'ADC sample Buf' to fill up with received bytes
+    DCH2CSIZ = 4                                     ' bytes transferred per event = Size of how many bytes to transfer per interrupt #32 event
+    '
+    DCH2INTCLR  = $00FF00FF                          ' Clear existing events, disable all interrupts ''Clear flags in DMA controller channel 2
+    CHBCIE_DCH2INT_bit = 1                           ' Enable Interrupt on block transfer complete
+    CHERIE_DCH2INT_bit = 1                           ' Enable Interrupt on errors
+
+    '
+' Interrupt setup
+    '
+    'IPC9CLR = $001F0000                              ' clear DMA channel 2 priority and sub-priority
+    DMA2IP2_bit = 1                                  ' IPC9 DMA2IP  priority = 6
+    DMA2IP1_bit = 1                                  '
+    DMA2IP0_bit = 0                                  '
+    DMA2IS1_bit = 0                                  ' sub-priority 1
+    DMA2IS0_bit = 1                                  '
+
+    DMA2IE_bit = 1                                   ' enable DMA2 interrupt
+    '
+    CHAEN_DCH2CON_bit = 1                            ' auto re-enable after transfer
+    '
+    CHEN_DCH2CON_bit = 1                             ' Enable channel - may want to do this when you are ready to receive...
+    '
+end sub
+
+
+' DMA INTERRUPTS */
+
+sub procedure DMA_CH2_ISR() iv IVT_DMA_2 ilevel 6 ics ICS_AUTO
+    EI()
+    '
+    '
+    if CHBCIF_DCH2INT_bit = 1 then                           ' Channel Block Transfer Complete Interrupt Flag bit
+       ' signal all that we are in this int
+       dma2int_flag = 1    ' remember to clear this flag in software
+       '
+       select case adcSeq           
+              case 0
+                   potPanlong = ADC_SAMPLE_BUFFER[0] + ADC_SAMPLE_BUFFER[1] + ADC_SAMPLE_BUFFER[2] +  ADC_SAMPLE_BUFFER[3] +  ADC_SAMPLE_BUFFER[4] +
+                                ADC_SAMPLE_BUFFER[5] + ADC_SAMPLE_BUFFER[6] + ADC_SAMPLE_BUFFER[7] +  ADC_SAMPLE_BUFFER[8] +  ADC_SAMPLE_BUFFER[9] +
+                                ADC_SAMPLE_BUFFER[10] + ADC_SAMPLE_BUFFER[11] +  ADC_SAMPLE_BUFFER[12] + ADC_SAMPLE_BUFFER[13] +  ADC_SAMPLE_BUFFER[14] + ADC_SAMPLE_BUFFER[15]
+                   potPan = potPanlong >> 4
+              case 1
+                   potTiltlong = ADC_SAMPLE_BUFFER[0] + ADC_SAMPLE_BUFFER[1] + ADC_SAMPLE_BUFFER[2] +  ADC_SAMPLE_BUFFER[3] +  ADC_SAMPLE_BUFFER[4] +
+                                ADC_SAMPLE_BUFFER[5] + ADC_SAMPLE_BUFFER[6] + ADC_SAMPLE_BUFFER[7] +  ADC_SAMPLE_BUFFER[8] +  ADC_SAMPLE_BUFFER[9] +
+                                ADC_SAMPLE_BUFFER[10] + ADC_SAMPLE_BUFFER[11] +  ADC_SAMPLE_BUFFER[12] + ADC_SAMPLE_BUFFER[13] +  ADC_SAMPLE_BUFFER[14] + ADC_SAMPLE_BUFFER[15]
+                   potTilt = potTiltlong >> 4
+              case 2
+                   potZoomlong = ADC_SAMPLE_BUFFER[0] + ADC_SAMPLE_BUFFER[1] + ADC_SAMPLE_BUFFER[2] +  ADC_SAMPLE_BUFFER[3] +  ADC_SAMPLE_BUFFER[4] +
+                                ADC_SAMPLE_BUFFER[5] + ADC_SAMPLE_BUFFER[6] + ADC_SAMPLE_BUFFER[7] +  ADC_SAMPLE_BUFFER[8] +  ADC_SAMPLE_BUFFER[9] +
+                                ADC_SAMPLE_BUFFER[10] + ADC_SAMPLE_BUFFER[11] +  ADC_SAMPLE_BUFFER[12] + ADC_SAMPLE_BUFFER[13] +  ADC_SAMPLE_BUFFER[14] + ADC_SAMPLE_BUFFER[15]
+                   potZoom = potZoomlong >> 4
+       end select
+      '
+
+       select case adcSeq
+              case 0  ' set channel 5
+                   CH0SA3_bit = 0
+                   CH0SA2_bit = 1
+                   CH0SA1_bit = 0
+                   CH0SA0_bit = 1
+              case 1  ' set channel 8
+                   CH0SA3_bit = 1
+                   CH0SA2_bit = 0
+                   CH0SA1_bit = 0
+                   CH0SA0_bit = 0
+              case 2  ' set channel 4
+                   CH0SA3_bit = 0
+                   CH0SA2_bit = 1
+                   CH0SA1_bit = 0
+                   CH0SA0_bit = 0
+       end select
+
+       '
+       inc(adcSeq)  ' next channel
+       if adcSeq = 3 then
+          adcSeq = 0
+       end if
+       '
+       CHBCIF_DCH2INT_bit = 0
+    end if
+    '     dch2int
+' Channel Address Error Interrupt Flag bit
+    if CHERIF_DCH2INT_bit = 1 then                           ' clear channel error int flag
+       CHERIF_DCH2INT_bit = 0
+    end if
+    '
+    DCH2INTCLR  = $00FF                                ' clear DMA 2 int flags
+    ' re-enable DMA 2 int
+    'CFORCE_DCH2ECON_bit = 1                          ' force DMA2 interrupt trigger
+    DMA2IF_bit = 0                                   ' clear DMA2 int flag
+    DMA2IE_bit = 1                                   ' enable DMA2 interrupt
+    '
+    initDMA2()
+    '
+end sub
+
+
+
+
+
+
+
+
+
+end.

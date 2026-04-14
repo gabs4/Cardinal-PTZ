@@ -1,0 +1,281 @@
+'************************************************************************
+'*
+'*  Timer3_Handler_v01.mbas   --  Timer5 Intrerupt Handler
+'*
+'*************************************************************************
+'*      Author:                Gabi Mihaila
+'*      Copyright 2013, Gabi Mihaila.
+'*************************************************************************
+'*
+'*     Timer3 is used to scan the keypad ...
+'*************************************************************************
+'*     Revision History:
+'*
+'*     04/29/2013(GM): created
+'************************************************************************
+module Timer4_Handler_v01
+
+
+
+include "CEREBOT_KEYPAD_IO_v01"    ' Board I/O pins declarations
+
+'*******************************************************************************
+'* Declarations (globals):
+'*******************************************************************************
+
+
+' symbols declarations
+'symbol ...
+
+
+' structures declarations
+'...
+
+' variables declarations
+'
+dim prevEncoder as  word  ' or integer
+dim deltaEncoder as word
+dim updateFocus_flag   as byte
+'dim delta_iterations as byte
+'dim myFocus as word
+dim prevDeltaEncoder as word 'integer
+
+Dim EncoderDirection     As Byte external
+dim EncoderCount           as word  external
+
+
+dim txt_debug                    as string[20] external         ' debug text used in conversions for uart
+
+
+dim pot_check as byte
+dim oldPan as integer  external
+dim oldTilt as integer  external
+dim oldZoom as integer  external
+dim oldCenter as integer  external
+dim panMoved as byte
+dim tiltMoved as byte
+dim zoomMoved as byte
+dim zoomDirSent as byte
+dim focusMoved as byte
+dim panSpeed as byte
+dim tiltSpeed as byte
+dim zoomSpeed as byte
+dim focusSpeed as byte
+'
+dim panSGzero as byte        ' flag to inform that the speed was previously greater than zero,
+dim tiltSGzero as byte       ' so when speed = 0 we have to send a stop on this axis.
+dim zoomSGzero as byte
+dim focusSGzero as byte
+
+
+'Prototypes
+sub procedure Timer4_Init()
+sub procedure _Timer4Handler() iv IVT_TIMER_4 ilevel 6 ics ICS_AUTO '7 ics ICS_SRS
+sub procedure updateFocus()
+
+sub function get_pan_speed(dim potval as integer) as byte external
+sub function get_tilt_speed(dim potval as integer) as byte external
+sub function get_zoom_speed(dim potval as integer) as byte external
+sub function get_focus_speed(dim potval as integer) as byte external
+
+
+implements
+
+
+'===============================================================================
+' Timer 4 is setup to time-out every 2 miliseconds  . As a result, the module
+' will check on dir/speed for each P/T/Z/F on every Timer4 time-out, i.e., Ts=2 ms.
+'===============================================================================
+sub procedure Timer4_Init() ' Initialisation procedure for Timer4 @ 80Mhz XTAL
+    deltaEncoder = 0'512
+    prevDeltaEncoder = 512
+    prevEncoder  = 0'512
+    updateFocus_flag = 0
+    'delta_iterations = 0
+    'myFocus = 0
+    pot_check = 0
+    panMoved = 0
+    tiltMoved = 0
+    zoomMoved = 0
+    focusMoved = 0
+    panSpeed = 0
+    tiltSpeed = 0
+    zoomSpeed = 0
+    focusSpeed = 0
+    zoomDirSent = 0
+    '
+    panSGzero = 0
+    tiltSGzero = 0
+    zoomSGzero = 0
+    focusSGzero = 0
+     
+    'Set up timer 4 ------------------------------------------------------------
+    ON__T4CON_bit = 0       ' Disable Timer4
+    nop
+    nop
+    '
+    TMR4 = 0                 ' reset timer value to zero
+    'PR4 = 625               ' Trigger   every 2ms
+    PR4 = 15625              ' Trigger   every 50ms ' this is conservative***
+    'PR4 = 31250              ' Trigger   every 100ms
+    ' Set up timer interrupt
+    T4IP2_bit = 1            ' prio 6
+    T4IP1_bit = 1            '
+    T4IP0_bit = 0            '
+
+    T4IS1_bit = 0            ' sub prio = 1
+    T4IS0_bit = 1            '
+    '
+    T4IF_bit  = 0            '  clear T4IF
+    '
+    'T4CON                   '  ON and  1:256 prescaler
+    TCKPS2_T4CON_bit = 1     ' 011 = 1:8        100 = 1:16
+    TCKPS1_T4CON_bit = 1     ' 101 = 1:32       110 = 1:64     111 = 1:256
+    TCKPS0_T4CON_bit = 1     ' 000 = 1:1        001 = 1:2      010 = 1:4
+    '---------------------------------------------------------------------------
+    ' user variables that need initialisation
+    '
+    '
+    '---------------------------------------------------------------------------
+    T4IE_bit = 1            ' Enable Timer4 Interrupt
+    ON__T4CON_bit = 1       ' Enable Timer4
+    '
+End sub
+
+' 0.93us
+sub procedure _Timer4Handler() iv IVT_TIMER_4 ilevel 6 ics ICS_AUTO        ' 0.93us
+    EI()
+    T4IF_bit = 0               ' clear Timer 4
+    '--------------------------------------------------------------------------
+    ' test checking for pot movement
+    '--------------------------------------------------------------------------
+    inc(pot_check)    ' next pot check for movement
+    select case pot_check
+            case 1
+                 panSpeed = get_pan_speed(OldPan)   ' 0.43us // update panSpeed
+                 if panSpeed  > 0 then             ' if movement detected on PAN axis
+                     panMoved = 1
+                 end if
+                 '
+            case 2
+                 tiltSpeed = get_tilt_speed(OldTilt)' 0.43us //update tiltSpeed
+                 if tiltSpeed  > 0 then            ' if movement detected on TILT axis
+                     tiltMoved = 1
+                 end if
+                 '
+            case 3
+                 zoomSpeed = get_zoom_speed(OldZoom)' 0.43us //update zoomSpeed
+                 if zoomSpeed  > 0 then            ' if movement detected on ZOOM axis
+                     zoomMoved = 1
+                 end if
+                 '
+            case 4
+                 focusSpeed = get_focus_speed(deltaEncoder)  ' 0.36us //
+                 if focusSpeed  > 0 then           ' if movement detected on FOCUS axis
+                     focusMoved = 1
+                 end if
+                 '
+                 pot_check = 0   ' and back to first
+    end select
+    '
+End sub
+
+
+
+'-------------------------------------------------------------------------------
+' this procedure takes: 0.71us
+'-------------------------------------------------------------------------------
+sub procedure updateFocus()
+    '
+    if prevEncoder = EncoderCount then
+       deltaEncoder = 0
+    end if
+
+    if EncoderDirection = 0 then     '  // right direction
+       if prevEncoder > EncoderCount then
+          deltaEncoder = ($FFFF - prevEncoder) + EncoderCount    ' get number of steps done by encoder in 50ms
+       end if
+       if prevEncoder < EncoderCount then
+          deltaEncoder = EncoderCount - prevEncoder              ' get number of steps done by encoder in 50ms
+       end if
+    end if
+
+    if EncoderDirection = 1 then     '  // left direction
+       if prevEncoder > EncoderCount then
+          deltaEncoder = prevEncoder - EncoderCount
+       end if
+       if prevEncoder < EncoderCount then
+          deltaEncoder = ($FFFF - EncoderCount) + prevEncoder    ' get number of steps done by encoder in 50ms
+       end if
+    end if
+    '
+
+    ' scale up this value as its dependant on number of steps pe revolution of the rotary encoder
+    'deltaEncoder = deltaEncoder << 2         ' multiply count x4
+    deltaEncoder = deltaEncoder << 3         ' multiply count x8
+
+    ' normalize for the 0..1023 range as the pots from joystick...
+    '---------------------------------------------------------------------------
+    if EncoderDirection = 0 then             ' rotating clock wise
+       deltaEncoder = 512 + deltaEncoder
+       '
+       if deltaEncoder > 1023 then
+          deltaEncoder = 1023        ' pull  to max right side
+       end if
+       '
+    end if
+    '---------------------------------------------------------------------------
+    if EncoderDirection = 1 then             ' rotating counter clock wise
+       #ifdef deltaEncode_Average then
+           deltaEncoder = 512 - deltaEncoder  + 1
+       #else
+           deltaEncoder = 512 - deltaEncoder
+       #endif
+       '
+       if deltaEncoder < 0 then     ' pull to max left side
+          deltaEncoder = 1
+       end if
+    end if
+    '---------------------------------------------------------------------------
+    'deltaEncoder = (prevDeltaEncoder + deltaEncoder)  >> 1      ' 2 average
+    '
+    ' this is the middle positioning on not moving
+    if deltaEncoder = 0 then
+       deltaEncoder = 512
+    end if
+    '---------------------------------------------------------------------------
+    '---------------------------------------------------------------------------
+    ' this next is a quick solution dto average and smooth a little the transition between values
+    #ifdef deltaEncode_Average then
+       deltaEncoder = (prevDeltaEncoder + deltaEncoder)  >> 1      ' 2 average
+       prevDeltaEncoder = deltaEncoder    ' save value
+    #endif
+    '---------------------------------------------------------------------------
+    prevEncoder = EncoderCount            ' save old value for next iteration
+    '
+    '---------------------------------------------------------------------------
+    ' midpoint correction
+    if (deltaEncoder > 524) or (deltaEncoder < 500) then    ' a little midpoint care
+       nop
+    else
+       deltaEncoder = 512
+    end if
+    '---------------------------------------------------------------------------
+    
+end sub
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+End.

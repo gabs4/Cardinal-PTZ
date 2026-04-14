@@ -1,0 +1,631 @@
+'************************************************************************
+'*
+'*  msg_pelcoD_v01.mbas   --  PelcoD transmit driver
+'*
+'*************************************************************************
+'*      Author:                Gabi Mihaila
+'*      Copyright 2013, Gabi Mihaila.
+'*************************************************************************
+'*
+'*     Timer3 is used to scan the keypad ...
+'*************************************************************************
+'*     Revision History:
+'*
+'*     04/29/2013(GM): created
+'************************************************************************
+module msg_pelcoD_v02
+
+
+
+include "CEREBOT_KEYPAD_IO_v01"    ' Board I/O pins declarations
+include "glcd_fonts_v01"
+
+'*******************************************************************************
+'* Declarations (globals):
+'*******************************************************************************
+
+'const RxBUF_SIZE = 7   external
+'const TxBUF_SIZE = 10  external
+const f13x16 as byte external
+
+'dim rxBuf  as byte[RxBUF_SIZE] absolute $a0002000 external
+dim txBuf  as byte[10] external 'absolute $a0002020 external
+' symbols declarations
+'symbol ...
+
+
+
+' structures declarations
+
+'structure pelcoD_frame
+'    'dim sync     as byte  ' always make it $FF
+'    dim cameraID as byte  ' set/save/read/eeprom
+'    dim byte1    as byte  ' changing
+'    dim byte2    as byte  ' changing
+'    dim byte3    as byte  ' changing
+'    dim byte4    as byte  ' changing
+'    dim cksum    as byte  ' = camID + byte1+2+3+4
+'end structure
+
+
+
+
+' variables declarations
+'
+
+
+'dim frame          as pelcoD_frame
+'dim frameBuff      as byte[10]
+'dim frameBuffPntr  as byte
+
+
+
+
+dim txt_debug                    as string[20] external         ' debug text used in conversions for uart
+
+
+
+dim camID as byte   ' to be read from eeprom
+
+
+dim zoomspeed as byte external
+dim focusspeed as byte external
+dim zoomdir as byte external
+dim focusdir as byte external
+dim dma1int_flag as byte external
+'
+dim show_pt_speed as byte
+dim pt_speed as byte          ' 0 = low, 1 = mid, 2 = high
+dim last_pt_speed as byte
+dim show_focus_speed as byte
+dim focus_speed as byte          ' 0 = low, 1 = mid, 2 = high
+dim last_focus_speed as byte
+'
+dim display_screen as byte       ' use to show different screens
+'
+dim digits_Entered as byte
+dim entered_Number as word 'byte
+dim sendAndClear as byte
+'
+dim query_extended_flag as byte
+
+
+dim printStbyFlag as byte external
+
+
+'Prototypes
+
+sub procedure init_messages()
+sub procedure unique_command(dim index as byte)
+sub procedure make_cksum()
+sub procedure clear_payload()
+sub procedure dispatch_noResponse()
+sub procedure sendPan(dim direction as byte, dim speed as byte)
+sub procedure sendTilt(dim direction as byte, dim speed as byte)
+sub procedure sendPanStop()
+sub procedure sendAllStop()
+sub procedure sendTiltStop()
+sub procedure sendZoomdir( )
+sub procedure sendZoomSpeed( )
+sub procedure sendZoomStop()
+sub procedure sendZoom()
+sub procedure sendFocusSpeed()
+sub procedure sendFocusDir()
+sub procedure digit_command(dim index as byte)
+
+
+
+
+
+sub procedure printC( dim x, y as byte, dim setFont as ^const byte, dim byref ascii_string as string[30] )   external
+sub procedure printD( dim x, y as byte, dim setFont as ^const byte, dim  valoare as longword )               external
+sub procedure showTx() external
+sub procedure waitDMA_1() external
+
+
+implements
+
+
+sub procedure init_messages()
+    'frame.sync = $FF     ' redundant
+    TxBuf[0] = $FF
+    '<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+    '
+    camID = 1  ' change for real world by reading eeprom
+    '
+    '<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+    TxBuf[7] = 0
+    TxBuf[8] = 0
+    TxBuf[9] = 0
+    '
+    digits_Entered = 0
+    entered_Number = 0
+    sendAndClear = 0
+    query_extended_flag = 0
+
+end sub
+
+
+sub procedure digit_command(dim index as byte)
+    if digits_Entered <= 3 then     ' ?
+       inc(digits_Entered)
+    end if
+    ' --------------------------------------------------------------------------
+    if query_extended_flag = 2 then  ' 1 digit  accepted
+       if digits_Entered > 1 then   ' discard more than 3 digits ?
+          nop
+          '
+          entered_Number = 0
+          digits_Entered = 0
+          printC(5,35,@f13x16,"   ")
+          exit
+          '
+       end if
+    end if
+    '---------------------------------------------------------------------------
+    if digits_Entered > 3 then   ' discard more than 3 digits ?
+       nop
+       '
+       entered_Number = 0
+       digits_Entered = 0
+       printC(5,35,@f13x16,"   ")
+       exit
+       '
+    end if
+    '---------------------------------------------------------------------------
+    
+    
+    
+    '---------------------------------------------------------------------------
+    ' manage the number of digits entered
+    select case digits_Entered
+           case 1
+                entered_Number = index                             ' update User Input
+                '
+           case 2
+                entered_Number = (entered_Number * 10) + index
+           
+           case 3
+                entered_Number = (entered_Number * 10) + index
+                
+                if entered_Number > 255 then
+                   entered_Number = 0
+                   digits_Entered = 0
+                   printC(5,35,@f13x16,"   ")
+                   exit
+                end if
+                
+           case 4
+           
+           case 5
+           
+    end select
+    '
+    printD(5,35,@f13x16,entered_Number)
+    
+    '
+end sub
+
+
+
+sub procedure unique_command(dim index as byte)   ' index is the command to be executed
+    '
+    clear_payload()   '
+    '
+    TxBuf[1] = camID  ' update camId
+    '
+    'filter unique commands only for valid ones
+    select case index
+           '--------------------------------------------------------------------
+           ' LASER related commands
+           '       - these key could be used for special commands /?
+           '--------------------------------------------------------------------
+           case $A0     ' LS/Left key pressed
+                '
+           case $A1     ' LS/Right
+                '
+           case $A2     ' LS/Up
+                '
+           case $A3     ' LS/Down
+                '
+           case $A4     ' LS/On
+           
+           case $A5     ' LS/Off
+           
+           case $A6     ' LS/Pow/+
+           
+           case $A7     ' LS/Pow/-
+           
+           case $B0     ' LS/Zoom/+
+           
+           case $B1     ' LS/Zoom/-
+           
+           '--------------------------------------------------------------------
+           
+           case $B2     ' Focus/Fast  recall 83
+                TxBuf[3] = 7
+                TxBuf[5] = 83
+                focus_speed = 2
+           case $B3     ' Focus/Med   recall 82
+                TxBuf[3] = 7
+                TxBuf[5] = 82
+                focus_speed = 1
+           case $B4     ' Focus/Slow  recall 81
+                TxBuf[3] = 7
+                TxBuf[5] = 81
+                focus_speed = 0
+           '--------------------------------------------------------------------
+           case $B5     ' INPUT
+
+                if entered_Number = 0 then
+                   if query_extended_flag = 0 then
+                      query_extended_flag = 1    ' next follows extended commands
+                   end if
+                   printStbyFlag = 1    ' make it Rx mode and dont print Tx
+                   exit
+                end if
+                '
+                if query_extended_flag = 2  then
+                   select case entered_Number
+                          case 1  ' query PAN
+                               TxBuf[3] = $51
+                               '
+                          case 2  ' query TILT
+                               TxBuf[3] = $53
+                               '
+                          case 3  ' query ZOOM
+                               TxBuf[3] = $55
+                               '
+                          case 4  ' query FOCUS
+                               TxBuf[3] = $61
+                               '
+                          case else
+                               ' print error and clear input screen / reset flags / etc
+                               
+                   end select
+                   '
+                   query_extended_flag = 3
+                   '
+                end if
+           
+           '--------------------------------------------------------------------
+           case $B6     ' RECALL
+                if entered_Number > 0 then
+                    TxBuf[3] = 7                  '
+                    TxBuf[5] = entered_Number     '
+                    digits_Entered = 0
+                    entered_Number = 0            ' clear the input number
+                    sendAndClear = 1              ' set the flag to clear the input display
+                else
+                    printStbyFlag = 1
+                    exit
+                end if
+           '--------------------------------------------------------------------
+           case $B7     ' *** Clear ***  clear any previously entered keys
+                ' clear key buffer and delete it from display
+                digits_Entered = 0
+                entered_Number = 0            ' clear the input number
+                sendAndClear = 1              ' set the flag to clear the input display
+                'exit
+                '
+           '--------------------------------------------------------------------
+           case $C0     ' Aux1/On
+           
+           case $C1     ' Aux1/Off
+           
+           '--------------------------------------------------------------------
+           
+           case $C2     ' PT/Fast
+                TxBuf[3] = 7
+                TxBuf[5] = 86
+                pt_speed = 2
+           case $C3     ' PT/Med
+                TxBuf[3] = 7
+                TxBuf[5] = 85
+                pt_speed = 1
+           case $C4     ' PT/Slow
+                TxBuf[3] = 7
+                TxBuf[5] = 84
+                pt_speed = 0
+           '--------------------------------------------------------------------
+           
+           case $D0     ' Aux2/On
+           
+           case $D1     ' Aux2/Off
+           
+           '--------------------------------------------------------------------
+           
+           case $D2     ' Overview
+           
+           case $D3     ' ULL
+           
+           case $E1     ' Colour
+           
+           case $E2     ' UHC
+           
+           '--------------------------------------------------------------------
+           case $E3             ' lens 25-100x
+                TxBuf[2].1 = 1
+
+           case $D4             ' lens 6-25x
+                TxBuf[2].2 = 1
+           '--------------------------------------------------------------------
+           case $E0     ' On/Off
+           
+           '--------------------------------------------------------------------
+           case else
+                exit
+           '--------------------------------------------------------------------
+    end select
+    '
+    make_cksum()                ' premapre check sum byte
+    '
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+
+sub procedure make_cksum()            ' crc/ckcum ... calculations
+    TxBuf[6] = TxBuf[1] + TxBuf[2] + TxBuf[3] + TxBuf[4] + TxBuf[5]
+end sub
+
+sub procedure clear_payload()
+    '
+    TxBuf[2] = 0
+    TxBuf[3] = 0
+    TxBuf[4] = 0
+    TxBuf[5] = 0
+
+end sub
+
+sub procedure dispatch_noResponse()              ' init DMA transfer
+    '
+    'RS485_TX = 1   ' RS485 interface in transmit mode
+    '
+     if entered_Number > 0 then
+        entered_Number = 0
+        digits_Entered = 0
+        printC(5,35,@f13x16,"   ")
+     end if
+     '
+     showTx()      ' show tx Icon
+     '
+     ' Process DMA
+     CHEN_DCH1CON_bit = 1                          ' Enable the DMA1 channel to transmit back what was received
+     CFORCE_DCH1ECON_bit = 1                          ' force DMA1 interrupt trigger
+     '
+'     if query_extended_flag = 3 then
+'        waitDMA_1()
+'        RS485_RX = 1   ' RS485 interface in receive mode
+'     end if
+     '
+end sub
+
+
+
+
+sub procedure sendAllStop()
+    '
+    TxBuf[1] = camID  ' update camId
+    TxBuf[2] = 0
+    TxBuf[3] = 0
+    TxBuf[4] = 0
+    TxBuf[5] = 0
+    TxBuf[6] = 1
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+
+
+
+
+
+sub procedure sendPan (dim direction as byte, dim speed as byte)
+    '
+    clear_payload()   '
+    '
+    TxBuf[1] = camID  ' update camId
+    '
+    if direction = 0 then
+       TxBuf[3].1 = 1
+    end if
+    if direction = 1 then
+       TxBuf[3].2 = 1
+    end if
+    '
+    TxBuf[4] = speed ' >> 1         ' panspeed
+    '
+    make_cksum()                ' premapre check sum byte
+    '
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+sub procedure sendPanStop()
+    '
+    TxBuf[1] = camID  ' update camId
+    TxBuf[2] = 0
+    TxBuf[3] = 2
+    TxBuf[4] = 0
+    TxBuf[5] = 0
+    TxBuf[6] = 3
+    '
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+sub procedure sendTilt (dim direction as byte, dim speed as byte)
+    '
+    clear_payload()   '
+    '
+    TxBuf[1] = camID  ' update camId
+    '
+    if direction = 1 then
+       TxBuf[3].4 = 1
+    end if
+    if direction = 0 then
+       TxBuf[3].3 = 1
+    end if
+    '
+    TxBuf[5] = speed  '>> 1
+    '
+    make_cksum()                ' premapre check sum byte
+    '
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+sub procedure sendTiltStop()
+    '
+    TxBuf[1] = camID  ' update camId
+    TxBuf[2] = 0
+    TxBuf[3] = 8
+    TxBuf[4] = 0
+    TxBuf[5] = 0
+    TxBuf[6] = 9
+    '
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+
+
+
+
+
+
+
+
+
+sub procedure sendFocusDir()
+    '======================
+    if focusDir = 0 then
+       TxBuf[1] = camID
+       TxBuf[2] = 0x01
+       TxBuf[3] = 0
+       TxBuf[4] = 0
+       TxBuf[5] = 0
+       TxBuf[6] = camId + 0x01
+    end if
+    if focusDir = 1 then
+       TxBuf[1] = camID
+       TxBuf[2] = 0
+       TxBuf[3] = 0x80
+       TxBuf[4] = 0
+       TxBuf[5] = 0
+       TxBuf[6] = camId + 0x80
+    end if
+    dispatch_noResponse()
+
+end sub
+
+sub procedure sendFocusSpeed()
+    '
+    TxBuf[1] = camID  ' update camId
+    TxBuf[2] = 0
+    TxBuf[3] = $27
+    TxBuf[4] = 0
+    select case focusspeed
+           case 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 ',16,17,18,19,20,21,22,23,24
+                TxBuf[5] = 0
+           case 16,17,18,19,20,21,22,23,24,25, 26,27,28,29,30,31 ',32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49
+                TxBuf[5] = 1
+           case 32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47 ',48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63',64,65,66,67,68,69,70,71,72,73,74
+                TxBuf[5] = 2
+           case 48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63     '75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101
+                TxBuf[5] = 3
+    end select
+
+    make_cksum()                ' premapre check sum byte
+    '
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+
+
+
+'-------------------------------------------------------------------------------
+sub procedure sendZoomDir()'', dim speed as byte)
+
+    '======================
+    if zoomDir = 0 then
+       TxBuf[1] = camID
+       TxBuf[2] = 0
+       TxBuf[3] = 0x20
+       TxBuf[4] = 0
+       TxBuf[5] = 0
+       TxBuf[6] = camId + 0x20
+    end if
+    if zoomDir = 1 then
+       TxBuf[1] = camID
+       TxBuf[2] = 0
+       TxBuf[3] = 0x40
+       TxBuf[4] = 0
+       TxBuf[5] = 0
+       TxBuf[6] = camId + 0x40
+    end if
+    dispatch_noResponse()
+    
+end sub
+
+
+sub procedure sendZoomSpeed()
+    '
+    TxBuf[1] = camID  ' update camId
+    TxBuf[2] = 0
+    TxBuf[3] = $25
+    TxBuf[4] = 0
+    select case zoomspeed
+           case 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24
+                TxBuf[5] = 0
+           case 25, 26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49
+                TxBuf[5] = 1
+           case 50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74
+                TxBuf[5] = 2
+           case 75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101
+                TxBuf[5] = 3
+    end select
+    
+    make_cksum()                ' premapre check sum byte
+    '
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+
+
+
+
+sub procedure sendZoom()
+    sendZoomdir( )
+
+    sendZoomSpeed( ) '
+
+end sub
+
+
+
+
+
+
+
+sub procedure sendZoomStop()
+    '
+    clear_payload()
+    '
+    TxBuf[1] = camID  ' update camId
+    TxBuf[2] = $0
+    TxBuf[3] = $25     ' set speede
+    TxBuf[4] = 0
+    TxBuf[5] = 0
+    TxBuf[6] = $26
+    '
+    dispatch_noResponse()                  ' send the frame
+    '
+end sub
+
+
+
+End.

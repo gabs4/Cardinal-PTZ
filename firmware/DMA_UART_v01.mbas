@@ -1,0 +1,155 @@
+module DMA_UART_v01
+
+
+include "CEREBOT_KEYPAD_IO_v01"        ' Board I/O pins declarations
+
+
+
+const BUF_SIZE = 10
+
+dim rxBuf  as byte[BUF_SIZE]   absolute $a0002000
+dim txBuf  as byte[BUF_SIZE]   absolute $a0002020
+
+dim dma0int_flag as byte
+dim dma1int_flag as byte
+
+
+sub procedure initDMA_global()
+'sub procedure initDMA0()
+sub procedure initDMA1()
+'sub procedure DMA_CH0_ISR() iv IVT_DMA_0 ilevel 5 ics ICS_AUTO
+sub procedure DMA_CH1_ISR() iv IVT_DMA_1 ilevel 5 ics ICS_AUTO
+sub procedure waitDMA_1()
+
+
+
+implements
+
+' Turns on the DMA controller in the PIC */
+sub procedure initDMA_global()
+    ON__DMACON_bit = 1                                ' enable the DMA controller
+    DCH0CON = $03                                     ' channel off, priority 3, no chaining
+    dma1int_flag = 0
+end sub
+
+' This is the DMA channel 0 setup for the receiver */
+'sub procedure initDMA0()
+'    DMA0IE_bit = 0
+'    DMA0IF_bit = 0
+'    '
+'    DCH0ECON=(27 << 8 ) or $10    '                  ' DCH0ECON Specific INTERRUPT IRQ NUMBER for UART 1 RX (27)
+'    DCH0SSA = KVA_TO_PA(0xBF806030)                  ' U1RXREG  virtual address
+'    DCH0DSA = KVA_TO_PA(0xA0002000)                  ' RxBuf virtual address
+'    '
+'    DCH0SSIZ = 1                                     ' source size = 1 byte
+'    DCH0DSIZ = BUF_SIZE                              ' destination size = Size for the 'rxBuf' to fill up with received characters
+'    DCH0CSIZ = 1                                     ' bytes transferred per event = Size of how many bytes to transfer per interrupt #27 event
+'    '
+'    DCH0INTCLR  = $00FF00FF                          ' Clear existing events, disable all interrupts ''Clear flags in DMA controller channel 0
+'    CHBCIE_bit = 1                                   ' Enable Interrupt on block transfer complete
+'    CHERIE_bit = 1                                   ' Enable Interrupt on errors
+'    '
+'' Interrupt setup
+'    '
+'    IPC9CLR = $0000001F                              ' clear DMA channel ) priority and sub-priority
+'    DMA0IP2_bit = 1                                  ' IPC9 DMA0IP  priority = 5
+'    DMA0IP1_bit = 0                                  '
+'    DMA0IP0_bit = 1                                  '
+'    DMA0IS1_bit = 1                                  ' sub-priority 2
+'    DMA0IS0_bit = 0                                  '
+'    'DCH0INTCLR = 0x00FF
+'    DMA0IE_bit = 1                                   ' enable DMA0 interrupt
+'    CHEN_bit = 1                                     ' Enable channel - may want to do this when you are ready to receive...
+'    '
+'end sub
+
+' This is the DMA setup for the transmitter */
+sub procedure initDMA1()
+    '
+    DMA1IE_bit = 0                                   ' disable DMA1 interrupt
+    DMA1IF_bit = 0                                   ' clear DMA1 interrupt flag
+    '
+    DCH1ECON=(42 << 8)or 0x10                         ' Specific INTERRUPT IRQ NUMBER for UART 1 TX (28)   ... 42 for UART2
+    DCH1SSA = KVA_TO_PA($A0002020)
+    DCH1DSA = KVA_TO_PA(0xBF806220)                   ' BF806020  fot uartx1
+    '
+' Source Size
+    DCH1SSIZ = BUF_SIZE                              ' This is how many bytes you want to send out in a block transfer for UART transmitter
+' Destination Size
+    DCH1DSIZ = 1                                     ' This is how many bytes come from the destination - i.e. U2TXREG
+' Cell Size
+    DCH1CSIZ = 1                                     ' Transfer 1 byte from txBuf to U1TXREG at a time
+    '
+    DCH1INTCLR  =  $00FF00FF                         '
+    CHBCIE_DCH1INT_bit = 1                           '  Enable Interrupt on block transfer complete
+    CHERIE_DCH1INT_bit = 1                           '  Enable Interrupt on errors
+    '
+' Interrupt Setup
+    DMA1IP2_bit = 1                                  ' DMA1 interrupt priority 5
+    DMA1IP1_bit = 0
+    DMA1IP0_bit = 1
+    DMA1IS1_bit = 0                                  ' sub-priority 1
+    DMA1IS0_bit = 1
+    '
+    DMA1IE_bit  = 1                                  ' enable DMA1 interrupt
+end sub
+
+
+' DMA INTERRUPTS */
+
+'sub procedure DMA_CH0_ISR() iv IVT_DMA_0 ilevel 5 ics ICS_AUTO
+'    EI()
+'    '
+'    if CHBCIF_bit = 1 then                           ' Channel Block Transfer Complete Interrupt Flag bit
+'       ' ECHO EXAMPLE
+'       dma0int_flag = 1                              ' user flag to inform this int was triggered
+'       memcpy(@txBuf, @rxBuf, BUF_SIZE)              ' copy RxBuf -> TxBuf
+'       CHEN_DCH1CON_bit = 1                          ' Enable the DMA1 channel to transmit back what was received
+'    end if
+'    '
+'' Channel Address Error Interrupt Flag bit
+'    if CHERIF_bit = 1 then                           ' clear channel error int flag
+'       CHERIF_bit = 0
+'    end if
+'    '
+'    DCH0INTCLR = $00FF                               ' clear DMA 0 int flags
+'    ' re-enable DMA 0 int
+'    CHEN_bit = 1                                     ' Enable channel - may want to do this when you are ready to receive...
+'    CFORCE_DCH1ECON_bit = 1                          ' force DMA1 interrupt trigger
+'    DMA0IF_bit = 0                                   ' clear DMA0 int flag
+'    '
+'end sub
+
+
+sub procedure DMA_CH1_ISR() iv IVT_DMA_1 ilevel 5 ics ICS_AUTO
+    EI()
+' Channel Block Transfer Complete Interrupt Flag bit
+    if CHBCIF_DCH1INT_bit = 1 then
+       CHBCIF_DCH1INT_bit = 0                        ' clear flag
+    end if
+' Channel Address Error Interrupt Flag bit
+    if CHERIF_DCH1INT_bit = 1 then
+       CHERIF_DCH1INT_bit = 0
+    end if
+    '
+    dma1int_flag = 1                                 ' user flag to inform this int was triggered
+    DCH1INTCLR = 0x00FF                              ' clear event flags
+    DMA1IF_bit = 0                                   ' clear DMA1 int flag
+    '
+    CHEN_DCH1CON_bit = 0 ' disable
+end sub
+
+
+sub procedure waitDMA_1()            ' wait for dma to complete transfering the current transfer block
+    while dma1int_flag = 0           ' wait for completion of current transmit
+          nop
+    wend
+    dma1int_flag = 0                 ' re arm the flag
+end sub
+
+
+
+
+
+
+end.

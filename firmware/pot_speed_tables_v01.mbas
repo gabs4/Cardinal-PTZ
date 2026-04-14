@@ -1,0 +1,190 @@
+'************************************************************************
+'*
+'*  pot_speed_tables_v01.mbas   --  Pot speed tables
+'*
+'*************************************************************************
+'*      Author:                Gabi Mihaila
+'*      Copyright 2013, Gabi Mihaila.
+'*************************************************************************
+'*     Revision History:
+'*
+'*     05/06/2013(GM): created
+'************************************************************************
+module pot_speed_tables_v01
+
+
+
+include "CEREBOT_KEYPAD_IO_v01"    ' Board I/O pins declarations
+
+'*******************************************************************************
+'* Declarations (globals):
+'*******************************************************************************
+
+ ' for demo test  if we want to compute divisor , so maybe better for now just to use shift >>
+const pan_left_limit = 122
+const pan_right_limit = 922
+'
+const zoom_left_limit = 312
+const zoom_right_limit = 712
+
+' symbols declarations
+'symbol ...
+
+
+' structures declarations
+'...
+
+' variables declarations
+'...
+
+'-------------------------------------------------------------------------------
+' following potentiometers limit variables should be the ones recalled from eeprom
+' or the ones saved by calibration menu
+'dim pan_left_limit as word
+'dim pan_right_limit as word
+dim tilt_left_limit as word
+dim tilt_right_limit as word
+'dim zoom_left_limit as word
+'dim zoom_right_limit as word
+dim focus_left_limit as word
+dim focus_right_limit as word
+'
+dim panDir as byte
+dim tiltDir as byte
+dim zoomDir as byte
+dim lastZoomSpeed as byte
+dim lastFocusSpeed as byte
+dim focusDir as byte
+'-------------------------------------------------------------------------------
+
+
+
+
+'Prototypes
+sub function get_pan_speed(dim potval as integer) as byte
+sub function get_tilt_speed(dim potval as integer) as byte
+sub function get_zoom_speed(dim potval as integer) as byte
+sub function get_focus_speed(dim potval as integer) as byte
+
+
+
+
+implements
+
+' 0.43us
+sub function get_pan_speed(dim potval as integer) as byte
+    ' demo
+    if potval < 512 then
+       result = (10*(512 - potval )) >> 6'2     ' /64
+       panDir = 1 ' PAN Left
+    end if
+    if potval > 512 then
+       result = (10*(potval - 512 )) >> 6'2
+       panDir = 0
+    end if
+    '
+    if result > $3F then
+       result = $3F
+    end if
+    '
+    if potval = 512 then
+       result = 0
+    end if
+    '
+end sub
+
+sub function get_tilt_speed(dim potval as integer) as byte
+    ' demo
+    if potval < 512 then
+       result = (10*(512 - potval )) >> 6
+       tiltDir = 1 ' Tilt Down
+    end if
+    if potval > 512 then
+       result = (10*(potval - 512 )) >> 6
+       tiltDir = 0  ' Tilt Up
+    end if
+    '
+    if result > $3F then
+       result = $3F
+    end if
+    '
+    if potval = 512 then
+       result = 0
+    end if
+    '
+end sub
+
+sub function get_zoom_speed(dim potval as integer) as byte
+    ' demo
+    if potval < 512 then
+       result = (512 - potval ) >> 1
+       'result = (512 - potval ) / 2.5
+       zoomDir = 1      ' Zoom Left
+    end if
+    if potval > 512 then
+       result = (potval - 512 ) >> 1
+       'result = (potval - 512 ) / 2.5
+       zoomDir = 0     ' Zoom Right
+    end if
+    '
+    if result > 100 then
+       result = 100
+    end if
+    '
+    if potval = 512 then
+       result = 0
+    end if
+    '
+end sub
+
+'sub function get_focus_speed(dim potval as integer) as byte
+'    ' demo
+'    if potval < 512 then
+'       result = (512 - potval ) >> 2'1
+'       'result = (512 - potval ) / 2.5
+'       focusDir = 1 ' focus left
+'    end if
+'    if potval > 512 then
+'       result = (potval - 512 ) >> 2'1
+'       'result = (potval - 512 ) / 2.5
+'       focusDir = 0   ' focus right
+'    end if
+'    '
+'    if result > 100 then
+'       result = 100
+'    end if
+'    '
+'    if potval = 512 then
+'       result = 0
+'    end if
+'    '
+'end sub
+
+sub function get_focus_speed(dim potval as integer) as byte
+    ' demo
+    if potval < 512 then
+       result = (10*(512 - potval )) >> 6
+       focusDir = 1 '
+    end if
+    if potval > 512 then
+       result = (10*(potval - 512 )) >> 6
+       focusDir = 0  '
+    end if
+    '
+    if result > $3F then
+       result = $3F
+    end if
+    '
+    if potval = 512 then
+       result = 0
+    end if
+    '
+end sub
+
+
+
+
+
+
+
+end.
